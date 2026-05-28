@@ -1,0 +1,13 @@
+{
+  "__doc__": {
+    "file": "Prototype01/Feedback_log_02.json",
+    "purpose": "Prototype01 的 QA 反馈日志（注意文件名是 _02，与图中保持一致；可能是历史命名）。",
+    "input": "explore_01.qa.js 的 runQA() 输出",
+    "output": "供复盘读取，写入 ../ProjectMemory/explore_01_Postmortem.md",
+    "when_read":  "复盘时；判断 Prototype01 是否可收尾时",
+    "when_written": "每次 QA 跑完追加一条；不要手改",
+    "related": ["explore_01.qa.js", "../ProjectMemory/explore_01_Postmortem.md"],
+    "note": "文件名沿用图中的 Feedback_log_02.json（而非 _01），保持视觉一致；如需统一改名，更新 Claude.md §4 命名规则。"
+  },
+  "entries": []
+}

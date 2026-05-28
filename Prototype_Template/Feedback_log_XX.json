@@ -1,0 +1,29 @@
+{
+  "__doc__": {
+    "file": "Prototype_Template/Feedback_log_XX.json",
+    "purpose": "QA 跑完后的结构化反馈日志。每次 explore_XX.qa.js 执行都会追加一条 entry。",
+    "input": "explore_XX.qa.js 的 runQA() 输出",
+    "output": "供人类/复盘脚本读取，用于写 ProjectMemory/explore_XX_Postmortem.md",
+    "when_read":  "复盘时；想知道某次 QA 历史结果时；判断原型是否可以收尾时",
+    "when_written": "每次 QA 跑完追加一条；不要手改（除非数据脏了）",
+    "related": [
+      "explore_XX.qa.js (写入方)",
+      "ProjectMemory/explore_XX_Postmortem.md (下游消费方)"
+    ],
+    "schema": {
+      "entries": [
+        {
+          "timestamp": "ISO 8601",
+          "prototype": "XX",
+          "bots": {
+            "reachability": { "pass": "true|false|null", "note": "string" },
+            "difficulty":   { "pass": "true|false|null", "timeSec": "number|null", "note": "string" },
+            "strategy":     { "pass": "true|false|null", "note": "string" }
+          },
+          "verdict": "PASS | FAIL | INCOMPLETE"
+        }
+      ]
+    }
+  },
+  "entries": []
+}

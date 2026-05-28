@@ -1,0 +1,34 @@
+<!--
+================================================================================
+ 文件: Prototype01/explore_01.html
+ 用途: Prototype01 的可玩实现。把 prototype01_DesignCard.md 的假设变成可玩 demo。
+ 输入: prototype01_DesignCard.md（设计契约）, ../SampleProject/（风格参考）
+ 输出: 浏览器双击可玩的最小原型
+ 何时被读写:
+   - 读: 人类玩耍；explore_01.qa.js 通过 window.__game hooks 驱动
+   - 写: 实现期间反复迭代；QA 失败后回来修
+ 关联文件:
+   - 上游: prototype01_DesignCard.md
+   - 下游: explore_01.qa.js（依赖 window.__game 接口）
+ 状态: 空壳，等开做时填（结构同 Prototype_Template/explore_XX.html）
+================================================================================
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Prototype 01 —— Explore</title>
+</head>
+<body>
+  <!-- TODO: 见 Prototype_Template/explore_XX.html -->
+  <script>
+    window.__game = {
+      reset()     { /* TODO */ },
+      step(input) { /* TODO */ },
+      getState()  { /* TODO */ },
+      isWin()     { return false; },
+      isLose()    { return false; },
+    };
+  </script>
+</body>
+</html>

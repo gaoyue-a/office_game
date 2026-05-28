@@ -1,0 +1,52 @@
+<!--
+================================================================================
+ 文件: Prototype_Template/explore_XX.html
+ 用途: 单个原型的"可玩实现"。把 DesignCard 里的假设变成浏览器里能跑的最小 demo。
+ 输入:
+   - prototypeXX_DesignCard.md 里的核心动词、关卡概念、目标
+   - SampleProject/ 里的代码风格参考
+ 输出: 一个独立可运行的 HTML 文件（双击即可玩，不依赖外部资源/服务器）
+ 何时被读写:
+   - 读: 人类玩耍时；QA Bot 注入时（qa.js 会读取本文件里暴露的 hooks）;
+         复盘时回头看"代码上是怎么实现的"
+   - 写: 实现期间反复迭代；QA 失败后回来修
+ 关联文件:
+   - 上游: prototypeXX_DesignCard.md（设计契约）
+   - 下游: explore_XX.qa.js（QA 通过 window 上暴露的 hooks 来驱动这里）
+ 实现约定:
+   - 必须暴露给 QA 的 hooks（在 window 上挂）:
+       window.__game = { reset(), step(input), getState(), isWin(), isLose() }
+     具体接口随原型增减，但必须能让 qa.js 在 headless 模式下驱动游戏
+   - 必须支持 "headless 模式"：用 ?headless=1 跳过动画/音效，让 QA 跑得快
+================================================================================
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Prototype XX —— Explore</title>
+  <style>
+    /* TODO: 原型样式 */
+  </style>
+</head>
+<body>
+  <!-- TODO: 原型 DOM 结构（canvas / 控制按钮 / HUD 等） -->
+  <script>
+    // ============================================================
+    // TODO: 游戏主循环
+    // ============================================================
+
+    // ============================================================
+    // QA Hooks —— 必须暴露在 window.__game 上
+    // QA Bot 通过这些接口在无头模式下驱动游戏
+    // ============================================================
+    window.__game = {
+      reset()        { /* TODO: 重置到关卡起点 */ },
+      step(input)    { /* TODO: 推进一帧，input 是这一帧的玩家输入 */ },
+      getState()     { /* TODO: 返回当前状态快照（位置/速度/时间/...） */ },
+      isWin()        { /* TODO: 是否到达终点 */ return false; },
+      isLose()       { /* TODO: 是否失败/超时 */ return false; },
+    };
+  </script>
+</body>
+</html>
