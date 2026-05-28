@@ -51,12 +51,18 @@
       gap: 24px;
       padding: 0 20px;
       align-items: flex-start;
+      justify-content: center;
     }
     .game-main {
       flex: 0 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 16px;
+      background: #ffffff;
+      padding: 24px;
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(0,0,0,0.04);
     }
     .sidebar {
       flex: 1;
@@ -82,23 +88,25 @@
        HUD（关卡头）
        ============================================================ */
     .hud {
-      font-size: 14px;
+      font-size: 16px;
       color: var(--ink-soft);
-      padding: 8px 14px;
-      background: #ffffff;
-      border-radius: 6px;
-      box-shadow: var(--shadow);
-      align-self: flex-start;
-      border-left: 4px solid #6c8ea4;
+      padding: 0 0 16px 0;
+      background: transparent;
+      border-bottom: 1px solid rgba(0,0,0,0.06);
+      align-self: stretch;
+      display: flex;
+      align-items: center;
     }
     .hud strong {
       color: var(--ink);
-      margin-right: 6px;
+      font-size: 20px;
+      margin-right: 12px;
       letter-spacing: 1px;
     }
     .hud .lv-name {
       color: #6c8ea4;
-      font-weight: 600;
+      font-weight: 500;
+      font-size: 15px;
     }
 
     /* ============================================================
