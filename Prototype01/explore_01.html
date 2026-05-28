@@ -10,25 +10,1744 @@
  关联文件:
    - 上游: prototype01_DesignCard.md
    - 下游: explore_01.qa.js（依赖 window.__game 接口）
- 状态: 空壳，等开做时填（结构同 Prototype_Template/explore_XX.html）
+ 结构: assets / engine / rules / levels / ui / 主控 全部 inline 进单文件
 ================================================================================
 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>Prototype 01 —— Explore</title>
+  <title>准点下班 —— Prototype 01</title>
+  <style>
+    /* ============================================================
+       主题变量
+       ============================================================ */
+    :root {
+      --bg: #f4f1ea;
+      --bg-grad: linear-gradient(135deg, #f4f1ea 0%, #ece6d8 100%);
+      --grid-bg: #e8e3d6;
+      --grid-cell-bg: #f0ebde;
+      --grid-line: rgba(0,0,0,0.05);
+
+      --tile-noun-bg: #fff4c2;   /* 名词 黄色便利贴 */
+      --tile-verb-bg: #ffdac1;   /* 动词 橙色便签 */
+      --tile-attr-bg: #c8e8d1;   /* 属性 绿色便签 */
+      --tile-border: rgba(0,0,0,0.18);
+      --tile-shadow: 0 2px 3px rgba(0,0,0,0.12), 0 1px 0 rgba(255,255,255,0.6) inset;
+
+      --player: #e74c3c;
+      --warn: #c0392b;
+      --ok: #27ae60;
+      --ink: #2c3e50;
+      --ink-soft: #5a6b7a;
+
+      --shadow: 0 2px 6px rgba(0,0,0,0.08);
+      --shadow-strong: 0 8px 24px rgba(0,0,0,0.18);
+
+      --font: "PingFang SC","Microsoft YaHei","Hiragino Sans GB","Helvetica Neue",sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      font-family: var(--font);
+      background: var(--bg-grad);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    /* ============================================================
+       布局
+       ============================================================ */
+    .game-wrap {
+      display: flex;
+      max-width: 1280px;
+      margin: 24px auto;
+      gap: 24px;
+      padding: 0 20px;
+      align-items: flex-start;
+    }
+    .game-main {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sidebar {
+      flex: 1;
+      min-width: 280px;
+      max-width: 360px;
+      background: #ffffff;
+      padding: 18px 20px;
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(0,0,0,0.04);
+    }
+    .sidebar h3 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      color: var(--ink-soft);
+      letter-spacing: 2px;
+      font-weight: 600;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 8px;
+    }
+
+    /* ============================================================
+       HUD（关卡头）
+       ============================================================ */
+    .hud {
+      font-size: 14px;
+      color: var(--ink-soft);
+      padding: 8px 14px;
+      background: #ffffff;
+      border-radius: 6px;
+      box-shadow: var(--shadow);
+      align-self: flex-start;
+      border-left: 4px solid #6c8ea4;
+    }
+    .hud strong {
+      color: var(--ink);
+      margin-right: 6px;
+      letter-spacing: 1px;
+    }
+    .hud .lv-name {
+      color: #6c8ea4;
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       网格
+       ============================================================ */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(var(--cols), var(--cell));
+      grid-template-rows: repeat(var(--rows), var(--cell));
+      background: var(--grid-bg);
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: var(--shadow), 0 0 0 1px rgba(0,0,0,0.04) inset;
+      position: relative;
+      gap: 2px;
+    }
+    .cell {
+      background: var(--grid-cell-bg);
+      border: 1px solid var(--grid-line);
+      border-radius: 3px;
+    }
+
+    /* ============================================================
+       实体（共用）
+       ============================================================ */
+    .ent {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      transition: all 0.12s ease;
+      user-select: none;
+      pointer-events: auto;
+      cursor: default;
+      position: relative;
+    }
+    .ent img {
+      width: 80%; height: 80%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    /* 对象类 emoji */
+    .tile-obj {
+      font-size: 30px;
+      filter: drop-shadow(0 1px 1px rgba(0,0,0,0.15));
+    }
+
+    /* ============================================================
+       字牌（便利贴风格）
+       ============================================================ */
+    .tile-text {
+      font-size: 22px;
+      font-weight: 700;
+      border: 1px solid var(--tile-border);
+      border-radius: 4px;
+      box-shadow: var(--tile-shadow);
+      margin: 3px;
+      color: #3b2f12;
+      letter-spacing: 1px;
+      transform: rotate(-0.5deg);
+    }
+    .tile-text:hover {
+      transform: rotate(0) translateY(-1px) scale(1.04);
+      z-index: 5;
+    }
+    .tile-noun { background: var(--tile-noun-bg); }
+    .tile-verb { background: var(--tile-verb-bg); transform: rotate(0.5deg); }
+    .tile-verb:hover { transform: rotate(0) translateY(-1px) scale(1.04); }
+    .tile-attr { background: var(--tile-attr-bg); transform: rotate(-0.3deg); }
+
+    /* ============================================================
+       状态附加
+       ============================================================ */
+    .ent.is-you {
+      color: var(--player);
+      transform: scale(1.05);
+      text-shadow: 0 0 6px rgba(231,76,60,0.35);
+      z-index: 3;
+    }
+    .ent.is-you::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border: 2px solid var(--player);
+      border-radius: 50%;
+      opacity: 0.5;
+      pointer-events: none;
+      animation: youRing 1.8s ease-in-out infinite;
+    }
+    @keyframes youRing {
+      0%,100% { opacity: 0.35; transform: scale(1); }
+      50%     { opacity: 0.65; transform: scale(1.1); }
+    }
+    .ent.is-win {
+      animation: winPulse 1.4s ease-in-out infinite;
+      z-index: 2;
+    }
+    @keyframes winPulse {
+      0%,100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(39,174,96,0)); }
+      50%     { transform: scale(1.12); filter: drop-shadow(0 0 8px rgba(39,174,96,0.65)); }
+    }
+    .ent.is-lose {
+      filter: drop-shadow(0 0 4px rgba(192,57,43,0.45));
+    }
+    .ent.is-stop {
+      filter: drop-shadow(0 0 2px rgba(127,140,141,0.5));
+    }
+
+    /* ============================================================
+       规则栏
+       ============================================================ */
+    .rules {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 16px;
+    }
+    .rules li {
+      padding: 8px 10px;
+      background: #f9f7f1;
+      border-left: 3px solid #c8e8d1;
+      border-radius: 4px;
+      font-size: 13px;
+      margin-bottom: 5px;
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .rules li[data-effect="STOP"]      { border-left-color: #95a5a6; background: #f5f5f5; }
+    .rules li[data-effect="LOSE"]      { border-left-color: var(--warn); background: #fdf3f2; }
+    .rules li[data-effect="WIN"]       { border-left-color: var(--ok);   background: #f2faf4; }
+    .rules li[data-effect="PUSH"]      { border-left-color: #f39c12; background: #fdf8ef; }
+    .rules li[data-effect="OPEN"]      { border-left-color: #3498db; background: #f1f7fc; }
+    .rules li[data-effect="TRANSFORM"] { border-left-color: #9b59b6; background: #f7f1fa; }
+    .rules li[data-effect="CLEAR"]     { border-left-color: #8e44ad; background: #f5edf7; }
+    .rules li.empty {
+      color: #aaa;
+      background: #fafafa;
+      border-left-color: #ddd;
+      font-style: italic;
+    }
+
+    /* ============================================================
+       提示与控制
+       ============================================================ */
+    .hint {
+      padding: 10px 14px;
+      background: #fffce0;
+      border: 1px dashed #e0c45c;
+      border-radius: 6px;
+      font-size: 13px;
+      color: #6a5816;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      align-self: flex-start;
+      max-width: var(--max-hint-w, 600px);
+    }
+    .controls {
+      font-size: 12px;
+      color: var(--ink-soft);
+      line-height: 1.7;
+      border-top: 1px solid #eee;
+      padding-top: 10px;
+    }
+    .controls .key-row b {
+      display: inline-block;
+      padding: 1px 6px;
+      background: #f0ebde;
+      border: 1px solid #d4cdb8;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 0 2px;
+    }
+
+    /* ============================================================
+       Overlay 胜利/失败
+       ============================================================ */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 25, 35, 0.55);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      animation: fadeIn 0.2s ease;
+    }
+    @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+    .banner {
+      background: #fff;
+      padding: 36px 48px;
+      border-radius: 14px;
+      text-align: center;
+      box-shadow: var(--shadow-strong);
+      min-width: 320px;
+      position: relative;
+      animation: slideIn 0.28s ease;
+    }
+    @keyframes slideIn {
+      from { transform: translateY(20px); opacity: 0; }
+      to   { transform: translateY(0); opacity: 1; }
+    }
+    .banner .big {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      letter-spacing: 3px;
+    }
+    .banner .small {
+      font-size: 13px;
+      color: var(--ink-soft);
+      margin: 6px 0;
+    }
+    .banner .hint-row {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px dashed #ddd;
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .banner .hint-row b {
+      display: inline-block;
+      padding: 1px 6px;
+      background: #f0ebde;
+      border: 1px solid #d4cdb8;
+      border-radius: 3px;
+      font-size: 11px;
+      color: var(--ink);
+      margin: 0 2px;
+    }
+    .banner .stamp {
+      position: absolute;
+      top: -18px; right: -16px;
+      padding: 6px 14px;
+      background: var(--ok);
+      color: #fff;
+      font-size: 13px;
+      letter-spacing: 4px;
+      border-radius: 4px;
+      transform: rotate(8deg);
+      box-shadow: 0 3px 8px rgba(0,0,0,0.2);
+      font-weight: 700;
+    }
+    .banner .stamp-lose { background: var(--warn); }
+    .banner-win .big { color: var(--ok); }
+    .banner-lose .big { color: var(--warn); }
+
+    /* ============================================================
+       测试控制面板
+       ============================================================ */
+    .test-panel {
+      max-width: 1280px;
+      margin: 24px auto 8px;
+      padding: 0 20px;
+    }
+    .test-panel-inner {
+      background: #fff;
+      padding: 12px 16px;
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      font-size: 13px;
+      color: var(--ink-soft);
+    }
+    .test-panel button {
+      padding: 6px 14px;
+      margin-right: 8px;
+      background: #6c8ea4;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      font-family: var(--font);
+    }
+    .test-panel button:hover { background: #557388; }
+    .test-panel .label {
+      color: var(--ink);
+      font-weight: 600;
+      margin-right: 12px;
+    }
+  </style>
 </head>
 <body>
-  <!-- TODO: 见 Prototype_Template/explore_XX.html -->
+  <div id="app"></div>
   <script>
-    window.__game = {
-      reset()     { /* TODO */ },
-      step(input) { /* TODO */ },
-      getState()  { /* TODO */ },
-      isWin()     { return false; },
-      isLose()    { return false; },
+// ================================================================
+// assets.js - 资源映射表
+// 用户后期给真实 icon 后，只改这里的 icon 字段，不改其他代码
+// ================================================================
+window.ASSETS = {
+  // ===== 对象类 =====
+  "人":   { glyph: "🧑‍💼", icon: null, color: "#e74c3c", desc: "打工人（你）" },
+  "门":   { glyph: "🚪", icon: null, color: "#7f8c8d", desc: "门禁/闸机" },
+  "卡":   { glyph: "🪪", icon: null, color: "#3498db", desc: "工牌" },
+  "梯":   { glyph: "🛗", icon: null, color: "#27ae60", desc: "电梯" },
+  "墙":   { glyph: "🧱", icon: null, color: "#95a5a6", desc: "隔断" },
+  "会":   { glyph: "📅", icon: null, color: "#9b59b6", desc: "会议" },
+  "管":   { glyph: "👔", icon: null, color: "#c0392b", desc: "主管" },
+  "红":   { glyph: "🔴", icon: null, color: "#e74c3c", desc: "红点消息" },
+  "单":   { glyph: "📋", icon: null, color: "#f39c12", desc: "需求单" },
+  "咖":   { glyph: "☕", icon: null, color: "#8e44ad", desc: "咖啡" },
+  "章":   { glyph: "🔖", icon: null, color: "#d35400", desc: "审批章" },
+  "钟":   { glyph: "🕐", icon: null, color: "#2c3e50", desc: "打卡钟" },
+  "板":   { glyph: "📌", icon: null, color: "#16a085", desc: "公告牌" },
+  "灯":   { glyph: "💡", icon: null, color: "#f1c40f", desc: "加班灯" },
+
+  // ===== 字牌类（名词） =====
+  "TEXT_人": { glyph: "人", style: "tile-text-noun" },
+  "TEXT_门": { glyph: "门", style: "tile-text-noun" },
+  "TEXT_卡": { glyph: "卡", style: "tile-text-noun" },
+  "TEXT_梯": { glyph: "梯", style: "tile-text-noun" },
+  "TEXT_墙": { glyph: "墙", style: "tile-text-noun" },
+  "TEXT_会": { glyph: "会", style: "tile-text-noun" },
+  "TEXT_管": { glyph: "管", style: "tile-text-noun" },
+  "TEXT_红": { glyph: "红", style: "tile-text-noun" },
+  "TEXT_单": { glyph: "单", style: "tile-text-noun" },
+  "TEXT_咖": { glyph: "咖", style: "tile-text-noun" },
+  "TEXT_章": { glyph: "章", style: "tile-text-noun" },
+  "TEXT_钟": { glyph: "钟", style: "tile-text-noun" },
+  "TEXT_板": { glyph: "板", style: "tile-text-noun" },
+  "TEXT_灯": { glyph: "灯", style: "tile-text-noun" },
+
+  // ===== 字牌类（连接词） =====
+  "TEXT_可": { glyph: "可", style: "tile-text-verb" },
+  "TEXT_禁": { glyph: "禁", style: "tile-text-verb" },
+  "TEXT_为": { glyph: "为", style: "tile-text-verb" },
+  "TEXT_开": { glyph: "开", style: "tile-text-verb" },
+  "TEXT_化": { glyph: "化", style: "tile-text-verb" },
+  "TEXT_克": { glyph: "克", style: "tile-text-verb" },
+
+  // ===== 字牌类（属性） =====
+  "TEXT_推": { glyph: "推", style: "tile-text-attr" },
+  "TEXT_行": { glyph: "行", style: "tile-text-attr" },
+  "TEXT_归": { glyph: "归", style: "tile-text-attr" },
+  "TEXT_陷": { glyph: "陷", style: "tile-text-attr" },
+};
+
+window.WORD_TABLE = {
+  nouns: ["人","门","卡","梯","墙","会","管","红","单","咖","章","钟","板","灯"],
+  verbs: ["可","禁","为","开","化","克"],
+  attrs: ["推","行","归","陷"],
+};
+
+// ================================================================
+// engine.js - 网格游戏引擎
+// 负责：加载关卡 / 维护实体 / 玩家移动 / 推动 / 撤销栈 / 胜负判定
+// 对外接口：window.Game.engine
+// ================================================================
+(function () {
+  const MAX_HISTORY = 200;
+
+  const state = {
+    level: null,
+    width: 0,
+    height: 0,
+    entities: [],   // [{id, type, category, x, y, props:Set}]
+    history: [],    // 撤销快照栈
+    win: false,
+    lose: false,
+  };
+
+  let nextId = 0;
+  function genId() { return "e_" + (nextId++); }
+
+  const DIRS = {
+    up:    [0, -1],
+    down:  [0,  1],
+    left:  [-1, 0],
+    right: [ 1, 0],
+  };
+
+  // ---------- 快照 / 恢复 ----------
+  function snapshot() {
+    return JSON.stringify({
+      entities: state.entities.map(e => ({
+        id: e.id,
+        type: e.type,
+        category: e.category,
+        x: e.x,
+        y: e.y,
+        props: [...e.props],
+      })),
+      win: state.win,
+      lose: state.lose,
+    });
+  }
+
+  function restore(snap) {
+    const d = JSON.parse(snap);
+    state.entities = d.entities.map(e => ({
+      id: e.id,
+      type: e.type,
+      category: e.category,
+      x: e.x,
+      y: e.y,
+      props: new Set(e.props),
+    }));
+    state.win = d.win;
+    state.lose = d.lose;
+  }
+
+  function pushHistory() {
+    state.history.push(snapshot());
+    if (state.history.length > MAX_HISTORY) {
+      state.history.shift(); // 移除最旧
+    }
+  }
+
+  // ---------- 查询工具 ----------
+  function entitiesAt(x, y) {
+    const out = [];
+    for (const e of state.entities) {
+      if (e.x === x && e.y === y) out.push(e);
+    }
+    return out;
+  }
+
+  function inBounds(x, y) {
+    return x >= 0 && y >= 0 && x < state.width && y < state.height;
+  }
+
+  function findPlayer() {
+    return state.entities.find(e => e.props.has("YOU"));
+  }
+
+  // ---------- 规则重算辅助 ----------
+  function recomputeRules() {
+    if (window.Game && Game.rules && Game.rules.parse && Game.rules.apply) {
+      const rs = Game.rules.parse(state.entities);
+      Game.rules.apply(rs, state.entities);
+    }
+  }
+
+  function fireAfterStep() {
+    if (window.Game && Game.engine && typeof Game.engine.onAfterStep === "function") {
+      Game.engine.onAfterStep();
+    }
+  }
+
+  // ---------- 推动 ----------
+  // 尝试把 entity 推向 (dx,dy)；递归推动后续阻挡物。
+  // pushedSet 防止循环引用（同一帧同一实体不重复处理）。
+  function tryPush(entity, dx, dy, pushedSet) {
+    if (pushedSet.has(entity.id)) return true;
+    pushedSet.add(entity.id);
+
+    const nx = entity.x + dx;
+    const ny = entity.y + dy;
+    if (!inBounds(nx, ny)) return false;
+
+    const blockers = entitiesAt(nx, ny);
+    for (const b of blockers) {
+      if (b.id === entity.id) continue;
+      // 字牌兜底：rules 还没就绪时也允许推字牌
+      const canBePushed = b.props.has("PUSH") || b.category === "text";
+      if (canBePushed) {
+        if (!tryPush(b, dx, dy, pushedSet)) return false;
+      } else if (b.props.has("STOP")) {
+        // 但若同时具备 PASSABLE，则允许穿过
+        if (!b.props.has("PASSABLE")) return false;
+      }
+      // 其他无属性的对象不阻挡（视为可踩过）
+    }
+
+    entity.x = nx;
+    entity.y = ny;
+    return true;
+  }
+
+  // ---------- 胜负判定 ----------
+  function checkWinLose(player) {
+    const here = entitiesAt(player.x, player.y);
+    for (const e of here) {
+      if (e.id === player.id) continue;
+      if (e.props.has("WIN")) state.win = true;
+      if (e.props.has("LOSE")) state.lose = true;
+    }
+  }
+
+  // ---------- 核心 API ----------
+  function init(levelData) {
+    state.level = levelData;
+    state.width = levelData.width;
+    state.height = levelData.height;
+    state.entities = levelData.entities.map(e => ({
+      id: genId(),
+      type: e.type,
+      category: (typeof e.type === "string" && e.type.startsWith("TEXT_")) ? "text" : "object",
+      x: e.x,
+      y: e.y,
+      props: new Set(),
+    }));
+    state.history = [];
+    state.win = false;
+    state.lose = false;
+
+    recomputeRules();
+    fireAfterStep();
+  }
+
+  function movePlayer(dir) {
+    if (state.win || state.lose) return;
+    const player = findPlayer();
+    if (!player) return;
+
+    const delta = DIRS[dir];
+    if (!delta) return;
+    const [dx, dy] = delta;
+    if (dx === 0 && dy === 0) return;
+
+    // 先 snapshot，便于失败时回滚 / 成功时支持 undo
+    pushHistory();
+
+    const nx = player.x + dx;
+    const ny = player.y + dy;
+    if (!inBounds(nx, ny)) {
+      // 撞墙不算一步
+      state.history.pop();
+      return;
+    }
+
+    const blockers = entitiesAt(nx, ny);
+    let canMove = true;
+    for (const b of blockers) {
+      if (b.id === player.id) continue;
+      const canBePushed = b.props.has("PUSH") || b.category === "text";
+      if (canBePushed) {
+        const ok = tryPush(b, dx, dy, new Set());
+        if (!ok) { canMove = false; break; }
+      } else if (b.props.has("STOP")) {
+        if (!b.props.has("PASSABLE")) { canMove = false; break; }
+      }
+      // 其他实体让玩家踩过
+    }
+
+    if (!canMove) {
+      state.history.pop();
+      return;
+    }
+
+    player.x = nx;
+    player.y = ny;
+
+    // 移动完成后重算规则（字牌移动可能改变规则集）
+    recomputeRules();
+
+    // 重算规则后玩家引用可能仍有效（同一对象），但保险起见再次定位
+    const playerAfter = findPlayer() || player;
+    checkWinLose(playerAfter);
+
+    fireAfterStep();
+  }
+
+  function reset() {
+    if (state.level) init(state.level);
+  }
+
+  function undo() {
+    if (state.history.length === 0) return;
+    restore(state.history.pop());
+    // 撤销后重算规则（防止 props 与位置失同步）
+    recomputeRules();
+    fireAfterStep();
+  }
+
+  function getState() {
+    return {
+      width: state.width,
+      height: state.height,
+      entities: state.entities,
+      win: state.win,
+      lose: state.lose,
+      levelId: state.level && state.level.id,
     };
+  }
+
+  // ---------- 暴露 ----------
+  window.Game = window.Game || {};
+  window.Game.engine = {
+    init: init,
+    movePlayer: movePlayer,
+    reset: reset,
+    undo: undo,
+    getState: getState,
+    onAfterStep: null,
+  };
+})();
+
+// ================================================================
+// rules.js - 规则解析与应用
+// 负责扫描 entities 找出三连规则，并将规则效果写入实体的 props。
+// 暴露 window.Game.rules = { parse, apply, describe }
+// ================================================================
+(function () {
+  const NOUNS = window.WORD_TABLE.nouns;
+  const VERBS = window.WORD_TABLE.verbs;
+  const ATTRS = window.WORD_TABLE.attrs;
+
+  function stripText(type) {
+    return type && type.startsWith("TEXT_") ? type.slice(5) : null;
+  }
+  function wordOf(entity) {
+    return entity.category === "text" ? stripText(entity.type) : null;
+  }
+  function isNoun(w) { return NOUNS.includes(w); }
+  function isVerb(w) { return VERBS.includes(w); }
+  function isAttr(w) { return ATTRS.includes(w); }
+
+  // verb + target → 效果（含 payload）
+  function resolveEffect(verb, target) {
+    if (verb === "可" && target === "推") return { effect: "PUSH" };
+    if (verb === "禁" && target === "行") return { effect: "STOP" };
+    if (verb === "为" && target === "归") return { effect: "WIN" };
+    if (verb === "为" && target === "陷") return { effect: "LOSE" };
+    if (verb === "开" && isNoun(target))  return { effect: "OPEN", payload: target };
+    if (verb === "化" && isNoun(target))  return { effect: "TRANSFORM", payload: target };
+    if (verb === "克" && isNoun(target))  return { effect: "CLEAR", payload: target };
+    return null;
+  }
+
+  // ----------------------------------------------------------------
+  // parse: 扫描实体，找出所有横向/纵向三连规则
+  // ----------------------------------------------------------------
+  function parse(entities) {
+    // 建坐标查表
+    const grid = new Map();
+    for (const e of entities) {
+      const k = e.x + "," + e.y;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(e);
+    }
+    function textAt(x, y) {
+      const arr = grid.get(x + "," + y) || [];
+      for (const e of arr) {
+        if (e.category === "text") return wordOf(e);
+      }
+      return null;
+    }
+
+    const rules = [];
+    for (const e of entities) {
+      if (e.category !== "text") continue;
+      const w0 = wordOf(e);
+      if (!w0 || !isNoun(w0)) continue;
+
+      // 横向 (x,y)+(x+1,y)+(x+2,y)
+      const w1 = textAt(e.x + 1, e.y);
+      const w2 = textAt(e.x + 2, e.y);
+      if (w1 && w2 && isVerb(w1) && (isAttr(w2) || isNoun(w2))) {
+        const eff = resolveEffect(w1, w2);
+        if (eff) rules.push({ subject: w0, verb: w1, target: w2, ...eff, dir: "H" });
+      }
+
+      // 纵向 (x,y)+(x,y+1)+(x,y+2)
+      const v1 = textAt(e.x, e.y + 1);
+      const v2 = textAt(e.x, e.y + 2);
+      if (v1 && v2 && isVerb(v1) && (isAttr(v2) || isNoun(v2))) {
+        const eff = resolveEffect(v1, v2);
+        if (eff) rules.push({ subject: w0, verb: v1, target: v2, ...eff, dir: "V" });
+      }
+    }
+
+    // 去重：同 subject|verb|target 只保留一条
+    const seen = new Set();
+    return rules.filter(r => {
+      const k = r.subject + "|" + r.verb + "|" + r.target;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // apply: 将规则应用到实体 props（原地修改），处理 TRANSFORM/CLEAR
+  // ----------------------------------------------------------------
+  function apply(rules, entities) {
+    // 1. 清空所有 props（每帧重算）
+    for (const e of entities) {
+      e.props.clear();
+      // 字牌默认 PUSH（玩家总能推字牌）
+      if (e.category === "text") e.props.add("PUSH");
+    }
+    // 2. 默认：「人」是 YOU
+    for (const e of entities) {
+      if (e.type === "人") e.props.add("YOU");
+    }
+
+    // 3. 收集 TRANSFORM / CLEAR，立即处理 PUSH/STOP/WIN/LOSE/OPEN-key
+    const toTransform = []; // {from, to}
+    const toClear = [];     // {subject, target}
+    for (const r of rules) {
+      if (r.effect === "PUSH") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("PUSH");
+      } else if (r.effect === "STOP") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("STOP");
+      } else if (r.effect === "WIN") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("WIN");
+      } else if (r.effect === "LOSE") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("LOSE");
+      } else if (r.effect === "OPEN") {
+        // 主体携带 KEY_FOR_Y 标记
+        for (const e of entities) if (e.type === r.subject) e.props.add("KEY_FOR_" + r.target);
+      } else if (r.effect === "TRANSFORM") {
+        toTransform.push({ from: r.subject, to: r.target });
+      } else if (r.effect === "CLEAR") {
+        toClear.push({ subject: r.subject, target: r.target });
+      }
+    }
+
+    // 4. TRANSFORM：所有 from 类型的对象实体 → to
+    //    简化：直接替换 type；ASSETS 中应有 to 的渲染信息
+    for (const t of toTransform) {
+      for (const e of entities) {
+        if (e.type === t.from && e.category === "object") {
+          e.type = t.to;
+        }
+      }
+    }
+
+    // 5. CLEAR：subject 与 target 相邻（含同格）时双方消除
+    const toDelete = new Set();
+    for (const c of toClear) {
+      const subs = entities.filter(e => e.type === c.subject && e.category === "object");
+      const tars = entities.filter(e => e.type === c.target && e.category === "object");
+      const adjacent = [[1,0],[-1,0],[0,1],[0,-1],[0,0]];
+      for (const s of subs) {
+        for (const [dx, dy] of adjacent) {
+          for (const t of tars) {
+            if (t.x === s.x + dx && t.y === s.y + dy) {
+              toDelete.add(t.id);
+              toDelete.add(s.id);
+            }
+          }
+        }
+      }
+    }
+    if (toDelete.size > 0) {
+      for (let i = entities.length - 1; i >= 0; i--) {
+        if (toDelete.has(entities[i].id)) entities.splice(i, 1);
+      }
+    }
+
+    // 6. OPEN：subject 类型的对象实体存在于场上即可让 target 类型的对象 PASSABLE
+    //    （像永久钥匙，简化玩家心智负担）
+    for (const r of rules) {
+      if (r.effect !== "OPEN") continue;
+      const hasKey = entities.some(x => x.type === r.subject && x.category === "object");
+      if (hasKey) {
+        for (const e of entities) {
+          if (e.category === "object" && e.type === r.target) {
+            e.props.add("PASSABLE");
+          }
+        }
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // describe: 生成可读文案
+  // ----------------------------------------------------------------
+  function describe(rule) {
+    const ASSETS = window.ASSETS || {};
+    const subDesc = (ASSETS[rule.subject] && ASSETS[rule.subject].desc) || rule.subject;
+    const tarDesc = (ASSETS[rule.target] && ASSETS[rule.target].desc) || rule.target;
+    const phrases = {
+      PUSH:      `${subDesc}可被推动`,
+      STOP:      `${subDesc}阻挡通行`,
+      WIN:       `${subDesc}是下班出口`,
+      LOSE:      `碰到${subDesc}会被加班`,
+      OPEN:      `${subDesc}可打开${tarDesc}`,
+      TRANSFORM: `${subDesc}会变成${tarDesc}`,
+      CLEAR:     `${subDesc}能消除${tarDesc}`,
+    };
+    return `${rule.subject} ${rule.verb} ${rule.target} —— ${phrases[rule.effect] || ""}`;
+  }
+
+  window.Game = window.Game || {};
+  window.Game.rules = { parse, apply, describe };
+})();
+
+// ================================================================
+// levels.js v3 —— 20 关《准点下班》关卡数据
+// 关键修复：散落字牌全部放在玩家侧（阻挡列的左边）
+// 玩家拼好规则后才能突破阻挡列到达电梯
+// ================================================================
+(function () {
+  const list = [];
+
+  function get(id) { return list.find((lv) => lv.id === id); }
+
+  function validate(lv) {
+    const errors = [];
+    if (!lv) return { ok: false, errors: ["lv 是 null"] };
+    if (typeof lv.id !== "string") errors.push("缺 id");
+    if (typeof lv.name !== "string") errors.push("缺 name");
+    if (typeof lv.hint !== "string") errors.push("缺 hint");
+    if (typeof lv.width !== "number") errors.push("缺 width");
+    if (typeof lv.height !== "number") errors.push("缺 height");
+    if (!Array.isArray(lv.entities)) { errors.push("缺 entities"); return { ok: false, errors }; }
+    const players = lv.entities.filter((e) => e.type === "人");
+    if (players.length !== 1) errors.push("玩家数 != 1");
+    const ASSETS = window.ASSETS || {};
+    const valid = Object.keys(ASSETS);
+    const occupied = {};
+    for (let i = 0; i < lv.entities.length; i++) {
+      const e = lv.entities[i];
+      if (valid.length > 0 && !valid.includes(e.type)) errors.push(`[${i}] type "${e.type}" 不在 ASSETS`);
+      if (e.x < 0 || e.y < 0 || e.x >= lv.width || e.y >= lv.height) errors.push(`[${i}] ${e.type} 越界 (${e.x},${e.y})`);
+      const k = e.x + "," + e.y;
+      if (occupied[k]) errors.push(`重叠: ${e.type} 与 ${occupied[k]} 都在 (${e.x},${e.y})`);
+      else occupied[k] = e.type;
+    }
+    return { ok: errors.length === 0, errors };
+  }
+
+  // 完整列：x 列从 y=0 到 height-1 全填
+  function fullColumn(type, x, height) {
+    return Array.from({length: height}, (_, y) => ({ type, x, y }));
+  }
+  // 跳过特定 y 的列
+  function columnExcept(type, x, height, skipY) {
+    const skip = new Set(skipY);
+    const arr = [];
+    for (let y = 0; y < height; y++) if (!skip.has(y)) arr.push({ type, x, y });
+    return arr;
+  }
+
+  // 玩家区：x=0..阻挡列x-1 是玩家活动区
+  // 字牌都放在这里，玩家拼出规则改变阻挡列对象的属性
+
+  // ================================================================
+  // === 关卡 01：迟到的闸机 ===
+  // 9x7。玩家在 x=0..3，门列 x=4，电梯在 x=8
+  // 散落「卡 开 门」让玩家拼
+  // 预拼「人 可 推」「门 禁 行」「梯 为 归」
+  // ================================================================
+  list.push({
+    id: "01",
+    name: "迟到的闸机",
+    hint: "用方向键移动。把「卡 开 门」拼成横向或纵向 3 连（在门附近），门就开了。Z 撤销，R 重开。",
+    width: 9, height: 7,
+    entities: [
+      // 预拼规则区（顶部）：人可推 / 门禁行
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 5, y: 6 }, { type: "TEXT_禁", x: 6, y: 6 }, { type: "TEXT_行", x: 7, y: 6 },
+      // 预拼「梯为归」（底部左）
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      // 玩家
+      { type: "人", x: 0, y: 3 },
+      // 门完整阻挡列
+      ...fullColumn("门", 4, 7),
+      // 卡本体（钥匙物，需要带在身边）
+      { type: "卡", x: 0, y: 4 },
+      // 梯
+      { type: "梯", x: 8, y: 3 },
+      // 散落「卡 开 门」在玩家侧
+      { type: "TEXT_卡", x: 1, y: 2 },
+      { type: "TEXT_开", x: 2, y: 3 },
+      { type: "TEXT_门", x: 3, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 02：公告栏不是装饰（教学：规则栏即时投影）===
+  // 9x6。预拼人可推，散落「梯为归」「墙可推」
+  // 玩家先拼「墙可推」推开墙，再拼「梯为归」让梯有 WIN
+  // ================================================================
+  list.push({
+    id: "02",
+    name: "公告栏不是装饰",
+    hint: "拼「墙 可 推」让墙能推开。再拼「梯 为 归」让电梯成为出口。",
+    width: 9, height: 6,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("墙", 4, 6),
+      { type: "梯", x: 8, y: 3 },
+      // 散落
+      { type: "TEXT_墙", x: 1, y: 2 },
+      { type: "TEXT_可", x: 2, y: 4 },
+      { type: "TEXT_推", x: 3, y: 5 },
+      { type: "TEXT_梯", x: 1, y: 5 },
+      { type: "TEXT_为", x: 2, y: 5 },
+      { type: "TEXT_归", x: 3, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 03：隔断也能搬 ===
+  // 预拼人可推 / 墙禁行 / 梯为归。散落「墙 可 推」
+  // ================================================================
+  list.push({
+    id: "03",
+    name: "隔断也能搬",
+    hint: "墙挡路？拼「墙 可 推」就能搬走它。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_墙", x: 5, y: 6 }, { type: "TEXT_禁", x: 6, y: 6 }, { type: "TEXT_行", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("墙", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+      { type: "TEXT_墙", x: 1, y: 2 },
+      { type: "TEXT_可", x: 2, y: 4 },
+      { type: "TEXT_推", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 04：第一份审批 ===
+  // 散落「章 开 门」+ 章本体
+  // ================================================================
+  list.push({
+    id: "04",
+    name: "第一份审批",
+    hint: "这次有审批章。拼出「章 开 门」让门可通过。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 5, y: 6 }, { type: "TEXT_禁", x: 6, y: 6 }, { type: "TEXT_行", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("门", 4, 7),
+      { type: "章", x: 0, y: 4 },
+      { type: "梯", x: 8, y: 3 },
+      { type: "TEXT_章", x: 1, y: 2 },
+      { type: "TEXT_开", x: 2, y: 4 },
+      { type: "TEXT_门", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 05：只有一个「可」===
+  // 预拼「人 可 推」。玩家要把"可"挪给"墙"
+  // ================================================================
+  list.push({
+    id: "05",
+    name: "只有一个「可」",
+    hint: "全场只有一个「可」字牌。需要先用「人可推」推动其他牌，再把「可」挪到「墙_推」中间。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_墙", x: 5, y: 6 }, { type: "TEXT_禁", x: 6, y: 6 }, { type: "TEXT_行", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("墙", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+      { type: "TEXT_墙", x: 2, y: 3 },
+      { type: "TEXT_推", x: 3, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 06：下班还是搬墙 ===
+  // 预拼「会 为 陷」+「人 可 推」+ 散落「梯」「归」
+  // 玩家要拆「会 为 陷」释放"为"
+  // ================================================================
+  list.push({
+    id: "06",
+    name: "下班还是搬墙",
+    hint: "「为」只一个。拆掉「会 为 陷」，把「为」给电梯。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_会", x: 5, y: 6 }, { type: "TEXT_为", x: 6, y: 6 }, { type: "TEXT_陷", x: 7, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("会", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+      // 散落 梯 归（在玩家侧）
+      { type: "TEXT_梯", x: 1, y: 2 },
+      { type: "TEXT_归", x: 2, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 07：门禁借用 ===
+  // 两扇门，一个「开」字牌
+  // ================================================================
+  list.push({
+    id: "07",
+    name: "门禁借用",
+    hint: "两扇门，一个「开」字牌。先用「卡开门」过第一扇，再把「开」挪过第二扇。",
+    width: 12, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 8, y: 0 }, { type: "TEXT_禁", x: 9, y: 0 }, { type: "TEXT_行", x: 10, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("门", 4, 7),
+      { type: "卡", x: 0, y: 4 },
+      ...columnExcept("门", 7, 7, [6]),
+      { type: "梯", x: 11, y: 3 },
+      // 散落
+      { type: "TEXT_卡", x: 1, y: 2 },
+      { type: "TEXT_开", x: 2, y: 3 },
+      { type: "TEXT_门", x: 3, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 08：三块制度牌 ===
+  // 综合：墙列+门列
+  // ================================================================
+  list.push({
+    id: "08",
+    name: "三块制度牌",
+    hint: "「可」「为」「开」各一个。在推墙、开门、保留下班之间切换。",
+    width: 12, height: 8,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 5, y: 7 }, { type: "TEXT_禁", x: 6, y: 7 }, { type: "TEXT_行", x: 8, y: 7 },
+      { type: "TEXT_梯", x: 0, y: 7 }, { type: "TEXT_为", x: 1, y: 7 }, { type: "TEXT_归", x: 2, y: 7 },
+      { type: "TEXT_墙", x: 9, y: 7 }, { type: "TEXT_禁", x: 10, y: 7 }, { type: "TEXT_行", x: 11, y: 7 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("墙", 4, 8),
+      { type: "卡", x: 0, y: 5 },
+      ...columnExcept("门", 7, 8, [7]),
+      { type: "梯", x: 11, y: 4 },
+      { type: "TEXT_墙", x: 1, y: 2 },
+      { type: "TEXT_推", x: 1, y: 3 },
+      { type: "TEXT_卡", x: 2, y: 3 },
+      { type: "TEXT_开", x: 3, y: 3 },
+      { type: "TEXT_门", x: 3, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 09：会议是陷阱 ===
+  // 预拼「会 为 陷」。玩家拆掉"为陷"。
+  // ================================================================
+  list.push({
+    id: "09",
+    name: "会议是陷阱",
+    hint: "踩会议就加班。拆掉「会 为 陷」让会议不再是陷阱。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_会", x: 5, y: 6 }, { type: "TEXT_为", x: 6, y: 6 }, { type: "TEXT_陷", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("会", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 10：咖啡救命 ===
+  // 预拼「会 为 陷」+ 提供「咖 克 会」字牌
+  // ================================================================
+  list.push({
+    id: "10",
+    name: "咖啡救命",
+    hint: "会议挡道。拼「咖 克 会」让咖啡相邻时消除会议。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_会", x: 5, y: 6 }, { type: "TEXT_为", x: 6, y: 6 }, { type: "TEXT_陷", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("会", 4, 7),
+      { type: "咖", x: 0, y: 4 },
+      { type: "梯", x: 8, y: 3 },
+      { type: "TEXT_咖", x: 1, y: 2 },
+      { type: "TEXT_克", x: 2, y: 4 },
+      { type: "TEXT_会", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 11：需求变更 ===
+  // 单化墙 + 墙禁行
+  // ================================================================
+  list.push({
+    id: "11",
+    name: "需求变更",
+    hint: "需求单会化成墙。拆「单 化 墙」或破坏「墙 禁 行」。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_单", x: 5, y: 6 }, { type: "TEXT_化", x: 6, y: 6 }, { type: "TEXT_墙", x: 7, y: 6 },
+      { type: "TEXT_墙", x: 5, y: 5 }, { type: "TEXT_禁", x: 6, y: 5 }, { type: "TEXT_行", x: 7, y: 5 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("单", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 12：红点消息 ===
+  // ================================================================
+  list.push({
+    id: "12",
+    name: "红点消息",
+    hint: "红点挡道。拼「咖 克 红」让咖啡清掉。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_红", x: 5, y: 6 }, { type: "TEXT_为", x: 6, y: 6 }, { type: "TEXT_陷", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("红", 4, 7),
+      { type: "咖", x: 0, y: 4 },
+      { type: "梯", x: 8, y: 3 },
+      { type: "TEXT_咖", x: 1, y: 2 },
+      { type: "TEXT_克", x: 2, y: 4 },
+      { type: "TEXT_红", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 13：两个出口 ===
+  // ================================================================
+  list.push({
+    id: "13",
+    name: "两个出口",
+    hint: "电梯被堵死。但打卡钟也能下班，拼「钟 为 归」。",
+    width: 11, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("墙", 4, 7),
+      { type: "梯", x: 5, y: 3 },
+      ...fullColumn("墙", 6, 7),
+      { type: "钟", x: 10, y: 3 },
+      { type: "TEXT_钟", x: 1, y: 2 },
+      { type: "TEXT_为", x: 2, y: 4 },
+      { type: "TEXT_归", x: 3, y: 5 },
+      { type: "TEXT_墙", x: 1, y: 5 },
+      { type: "TEXT_可", x: 2, y: 5 },
+      { type: "TEXT_推", x: 3, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 14：错误制度 ===
+  // 门可推 + 门禁行同时存在
+  // ================================================================
+  list.push({
+    id: "14",
+    name: "错误制度",
+    hint: "门「可推」又「禁行」——推得动但走不过。拼「卡 开 门」破解。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 5, y: 6 }, { type: "TEXT_可", x: 6, y: 6 }, { type: "TEXT_推", x: 7, y: 6 },
+      { type: "TEXT_门", x: 5, y: 5 }, { type: "TEXT_禁", x: 6, y: 5 }, { type: "TEXT_行", x: 7, y: 5 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("门", 4, 7),
+      { type: "卡", x: 0, y: 4 },
+      { type: "梯", x: 8, y: 3 },
+      { type: "TEXT_卡", x: 1, y: 2 },
+      { type: "TEXT_开", x: 2, y: 4 },
+      { type: "TEXT_门", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 15：主管来了 ===
+  // ================================================================
+  list.push({
+    id: "15",
+    name: "主管来了",
+    hint: "主管是陷阱。拆「管 为 陷」让主管失效，或绕过。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_管", x: 5, y: 6 }, { type: "TEXT_为", x: 6, y: 6 }, { type: "TEXT_陷", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("管", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 16：会议室借道 ===
+  // ================================================================
+  list.push({
+    id: "16",
+    name: "会议室借道",
+    hint: "会议挡路。拆掉「会 禁 行」让会议室成为通道。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_会", x: 5, y: 6 }, { type: "TEXT_禁", x: 6, y: 6 }, { type: "TEXT_行", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("会", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 17：审批流 ===
+  // 两扇门
+  // ================================================================
+  list.push({
+    id: "17",
+    name: "审批流",
+    hint: "一门要工牌，一门要审批章。「开」只一个，需要复用。",
+    width: 12, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 8, y: 0 }, { type: "TEXT_禁", x: 9, y: 0 }, { type: "TEXT_行", x: 10, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("门", 4, 7),
+      { type: "卡", x: 0, y: 4 },
+      { type: "章", x: 0, y: 5 },
+      ...columnExcept("门", 7, 7, [6]),
+      { type: "梯", x: 11, y: 3 },
+      { type: "TEXT_卡", x: 1, y: 2 },
+      { type: "TEXT_开", x: 2, y: 3 },
+      { type: "TEXT_门", x: 3, y: 4 },
+      { type: "TEXT_章", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 18：加班灯 ===
+  // ================================================================
+  list.push({
+    id: "18",
+    name: "加班灯",
+    hint: "加班灯让你加班。拼「咖 克 灯」清掉。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_灯", x: 5, y: 6 }, { type: "TEXT_为", x: 6, y: 6 }, { type: "TEXT_陷", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("灯", 4, 7),
+      { type: "咖", x: 0, y: 4 },
+      { type: "梯", x: 8, y: 3 },
+      { type: "TEXT_咖", x: 1, y: 2 },
+      { type: "TEXT_克", x: 2, y: 4 },
+      { type: "TEXT_灯", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 19：制度重构 ===
+  // ================================================================
+  list.push({
+    id: "19",
+    name: "制度重构",
+    hint: "门 + 红点 + 墙三道关。工牌开门、咖啡清红、推墙开路。",
+    width: 13, height: 8,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 9, y: 0 }, { type: "TEXT_禁", x: 10, y: 0 }, { type: "TEXT_行", x: 11, y: 0 },
+      { type: "TEXT_红", x: 9, y: 1 }, { type: "TEXT_为", x: 10, y: 1 }, { type: "TEXT_陷", x: 11, y: 1 },
+      { type: "TEXT_梯", x: 0, y: 7 }, { type: "TEXT_为", x: 1, y: 7 }, { type: "TEXT_归", x: 2, y: 7 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("门", 4, 8),
+      { type: "卡", x: 0, y: 5 },
+      ...fullColumn("红", 6, 8),
+      { type: "咖", x: 0, y: 3 },
+      ...columnExcept("墙", 8, 8, [7]),
+      { type: "梯", x: 12, y: 4 },
+      // 散落（在玩家侧）
+      { type: "TEXT_卡", x: 1, y: 2 },
+      { type: "TEXT_开", x: 2, y: 2 },
+      { type: "TEXT_门", x: 3, y: 2 },
+      { type: "TEXT_咖", x: 1, y: 4 },
+      { type: "TEXT_克", x: 2, y: 4 },
+      { type: "TEXT_红", x: 3, y: 4 },
+      { type: "TEXT_墙", x: 1, y: 6 },
+      { type: "TEXT_可", x: 2, y: 6 },
+      { type: "TEXT_推", x: 3, y: 6 },
+    ],
+  });
+
+  // ================================================================
+  // === 关卡 20：准点下班（终局综合）===
+  // ================================================================
+  list.push({
+    id: "20",
+    name: "准点下班",
+    hint: "今晚必须准点。门 + 主管 + 加班灯三道关。",
+    width: 13, height: 8,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 9, y: 0 }, { type: "TEXT_禁", x: 10, y: 0 }, { type: "TEXT_行", x: 11, y: 0 },
+      { type: "TEXT_管", x: 9, y: 1 }, { type: "TEXT_为", x: 10, y: 1 }, { type: "TEXT_陷", x: 11, y: 1 },
+      { type: "TEXT_灯", x: 9, y: 2 }, { type: "TEXT_为", x: 10, y: 2 }, { type: "TEXT_陷", x: 11, y: 2 },
+      { type: "TEXT_梯", x: 0, y: 7 }, { type: "TEXT_为", x: 1, y: 7 }, { type: "TEXT_归", x: 2, y: 7 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("门", 4, 8),
+      { type: "卡", x: 0, y: 5 },
+      ...fullColumn("管", 6, 8),
+      ...columnExcept("灯", 8, 8, [7]),
+      { type: "咖", x: 0, y: 3 },
+      { type: "梯", x: 12, y: 4 },
+      { type: "TEXT_卡", x: 1, y: 2 },
+      { type: "TEXT_开", x: 2, y: 2 },
+      { type: "TEXT_门", x: 3, y: 2 },
+      { type: "TEXT_咖", x: 1, y: 4 },
+      { type: "TEXT_克", x: 2, y: 4 },
+      { type: "TEXT_灯", x: 3, y: 4 },
+      { type: "TEXT_管", x: 1, y: 6 },
+      { type: "TEXT_可", x: 2, y: 6 },
+      { type: "TEXT_推", x: 3, y: 6 },
+    ],
+  });
+
+  window.Game = window.Game || {};
+  window.Game.levels = { list, get, validate };
+})();
+
+// ================================================================
+// ui.js - UI 渲染与样式
+// 负责 DOM 渲染、规则栏、悬浮提示、胜负 overlay
+// 暴露 window.Game.ui = { mount, render, showHint, showWin }
+// ================================================================
+(function () {
+  let root = null;
+  let gridEl = null;
+  let rulesEl = null;
+  let hudEl = null;
+  let hintEl = null;
+  let overlayEl = null;
+  const cellSize = 48;
+
+  // ----------------------------------------------------------------
+  // mount: 初始化 DOM 骨架
+  // ----------------------------------------------------------------
+  function mount(rootEl) {
+    root = rootEl;
+    root.innerHTML = `
+      <div class="game-wrap">
+        <div class="game-main">
+          <div class="hud" id="hud-bar">工位 ?? · </div>
+          <div class="grid" id="grid"></div>
+          <div class="hint" id="hint"></div>
+        </div>
+        <aside class="sidebar">
+          <h3>当前制度</h3>
+          <ul class="rules" id="rules"></ul>
+          <div class="controls">
+            <div class="key-row"><b>↑↓←→</b> 或 <b>WASD</b> 移动</div>
+            <div class="key-row"><b>R</b> 重开 · <b>Z</b> 撤销 · <b>N</b> 下一关</div>
+            <div class="key-row" style="color:#999;font-size:11px;margin-top:6px">
+              悬浮字牌可见词义
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="overlay" id="overlay" style="display:none"></div>
+    `;
+    gridEl = root.querySelector("#grid");
+    rulesEl = root.querySelector("#rules");
+    hudEl = root.querySelector("#hud-bar");
+    hintEl = root.querySelector("#hint");
+    overlayEl = root.querySelector("#overlay");
+  }
+
+  // ----------------------------------------------------------------
+  // render: 根据 state 重渲染
+  // state = { width, height, entities, win, lose, levelId, level }
+  // ----------------------------------------------------------------
+  function render(state) {
+    if (!state || !state.entities || !gridEl) return;
+    const { width, height, entities, win, lose, levelId } = state;
+    const lv = state.level || {};
+
+    // 网格尺寸
+    gridEl.style.setProperty("--cols", width);
+    gridEl.style.setProperty("--rows", height);
+    gridEl.style.setProperty("--cell", cellSize + "px");
+
+    // 重建底层 cell（网格背景）
+    gridEl.innerHTML = "";
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        cell.style.gridColumn = (x + 1);
+        cell.style.gridRow = (y + 1);
+        gridEl.appendChild(cell);
+      }
+    }
+
+    // 渲染实体
+    for (const e of entities) {
+      const el = document.createElement("div");
+      const a = (window.ASSETS && window.ASSETS[e.type]) || {};
+      const isText = e.category === "text";
+      el.className = "ent";
+
+      // 字牌细分样式
+      if (isText) {
+        el.classList.add("tile-text");
+        const w = e.type.replace("TEXT_", "");
+        if (window.WORD_TABLE) {
+          if (window.WORD_TABLE.nouns.includes(w)) el.classList.add("tile-noun");
+          else if (window.WORD_TABLE.verbs.includes(w)) el.classList.add("tile-verb");
+          else if (window.WORD_TABLE.attrs.includes(w)) el.classList.add("tile-attr");
+        }
+      } else {
+        el.classList.add("tile-obj");
+      }
+
+      // 属性状态
+      const props = (e.props instanceof Set) ? e.props : new Set(e.props || []);
+      if (props.has("YOU")) el.classList.add("is-you");
+      if (props.has("WIN")) el.classList.add("is-win");
+      if (props.has("LOSE")) el.classList.add("is-lose");
+      if (props.has("STOP")) el.classList.add("is-stop");
+      if (props.has("PUSH") && !isText) el.classList.add("is-push");
+      if (props.has("PASSABLE")) el.classList.add("is-passable");
+
+      el.style.gridColumn = (e.x + 1);
+      el.style.gridRow = (e.y + 1);
+
+      // 内容（优先 icon，fallback glyph）
+      if (a.icon) {
+        const img = document.createElement("img");
+        img.src = a.icon;
+        img.alt = e.type;
+        el.appendChild(img);
+      } else {
+        el.textContent = a.glyph || e.type.replace("TEXT_", "");
+      }
+
+      // 颜色（仅对象类应用）
+      if (a.color && !isText) {
+        el.style.setProperty("--ent-color", a.color);
+      }
+
+      // 悬浮提示
+      const desc = isText
+        ? `字牌「${a.glyph || e.type.replace("TEXT_", "")}」`
+        : (a.desc || e.type);
+      el.title = desc;
+
+      gridEl.appendChild(el);
+    }
+
+    // HUD
+    if (hudEl) {
+      hudEl.innerHTML = `<strong>工位 ${levelId || "??"}</strong> · <span class="lv-name">${lv.name || ""}</span>`;
+    }
+
+    // 规则栏
+    if (rulesEl) {
+      rulesEl.innerHTML = "";
+      let rules = [];
+      if (window.Game && window.Game.rules && typeof window.Game.rules.parse === "function") {
+        try {
+          rules = window.Game.rules.parse(entities) || [];
+        } catch (err) {
+          console.warn("rules.parse 出错:", err);
+          rules = [];
+        }
+      }
+      if (!rules.length) {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "（暂无制度）";
+        rulesEl.appendChild(li);
+      } else {
+        for (const r of rules) {
+          const li = document.createElement("li");
+          let txt = `${r.subject} ${r.verb} ${r.target}`;
+          if (window.Game.rules.describe) {
+            try { txt = window.Game.rules.describe(r); } catch (e) { /* keep fallback */ }
+          }
+          li.textContent = txt;
+          // 按效果上色
+          if (r.effect) li.dataset.effect = r.effect;
+          rulesEl.appendChild(li);
+        }
+      }
+    }
+
+    // 提示
+    if (hintEl) {
+      hintEl.textContent = lv.hint || "";
+      hintEl.style.display = lv.hint ? "block" : "none";
+    }
+
+    // 胜负 overlay
+    renderOverlay(win, lose);
+  }
+
+  function renderOverlay(win, lose) {
+    if (!overlayEl) return;
+    if (win) {
+      overlayEl.style.display = "flex";
+      overlayEl.innerHTML = `
+        <div class="banner banner-win">
+          <div class="stamp">下班成功</div>
+          <div class="big">已下班 ✓</div>
+          <div class="small">打卡时间：18:29</div>
+          <div class="hint-row">按 <b>N</b> 进入下一工位 · <b>R</b> 再玩一次</div>
+        </div>`;
+    } else if (lose) {
+      overlayEl.style.display = "flex";
+      overlayEl.innerHTML = `
+        <div class="banner banner-lose">
+          <div class="stamp stamp-lose">加班通知</div>
+          <div class="big">已自动加班 1 小时</div>
+          <div class="small">制度未优化，下班失败</div>
+          <div class="hint-row">按 <b>R</b> 重新打卡 · <b>Z</b> 撤销一步</div>
+        </div>`;
+    } else {
+      overlayEl.style.display = "none";
+      overlayEl.innerHTML = "";
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // showHint: 临时提示（覆盖 level.hint）
+  // ----------------------------------------------------------------
+  function showHint(text) {
+    if (!hintEl) return;
+    hintEl.textContent = text || "";
+    hintEl.style.display = text ? "block" : "none";
+  }
+
+  // ----------------------------------------------------------------
+  // showWin: 主控可显式触发
+  // ----------------------------------------------------------------
+  function showWin() {
+    renderOverlay(true, false);
+  }
+
+  window.Game = window.Game || {};
+  window.Game.ui = { mount, render, showHint, showWin };
+})();
+
+// ================================================================
+// 主控：关卡管理 + 输入 + QA hooks + audio 占位
+// ================================================================
+(function() {
+  let currentIdx = 0;
+
+  function loadByIdx(idx) {
+    const lv = Game.levels.list[idx];
+    if (!lv) return;
+    currentIdx = idx;
+    Game.engine.init(lv);
+    Game.engine.onAfterStep = () => {
+      const s = Game.engine.getState();
+      s.level = lv;
+      Game.ui.render(s);
+      if (s.win && Game.audio) Game.audio.play("win");
+      if (s.lose && Game.audio) Game.audio.play("lose");
+    };
+    // 触发首次渲染
+    const initialState = Game.engine.getState();
+    initialState.level = lv;
+    Game.ui.render(initialState);
+  }
+
+  function nextLevel() {
+    if (currentIdx + 1 < Game.levels.list.length) loadByIdx(currentIdx + 1);
+  }
+  function prevLevel() {
+    if (currentIdx > 0) loadByIdx(currentIdx - 1);
+  }
+
+  const KEY_MAP = {
+    "ArrowUp":"up","ArrowDown":"down","ArrowLeft":"left","ArrowRight":"right",
+    "w":"up","s":"down","a":"left","d":"right",
+    "W":"up","S":"down","A":"left","D":"right",
+  };
+  document.addEventListener("keydown", (ev) => {
+    const dir = KEY_MAP[ev.key];
+    if (dir) { Game.engine.movePlayer(dir); ev.preventDefault(); return; }
+    if (ev.key === "r" || ev.key === "R") Game.engine.reset();
+    if (ev.key === "z" || ev.key === "Z") Game.engine.undo();
+    if (ev.key === "n" || ev.key === "N") nextLevel();
+    if (ev.key === "p" || ev.key === "P") prevLevel();
+  });
+
+  // 音频占位（后期加 BGM/SFX 时只需实现这两个方法）
+  window.Game.audio = {
+    play(name) { /* TODO: 后期加 SFX */ },
+    bgm(name)  { /* TODO: 后期加 BGM */ },
+  };
+
+  // 启动
+  window.addEventListener("load", () => {
+    Game.ui.mount(document.getElementById("app"));
+    const params = new URLSearchParams(location.search);
+    const startId = params.get("level") || "01";
+    const idx = Game.levels.list.findIndex(l => l.id === startId);
+    loadByIdx(idx >= 0 ? idx : 0);
+
+    // QA 模式：?qa=1
+    if (params.get("qa") === "1") {
+      const s = document.createElement("script");
+      s.src = "./explore_01.qa.js";
+      s.onload = () => setTimeout(() => window.__runQA && window.__runQA(), 500);
+      document.body.appendChild(s);
+    }
+  });
+
+  // QA Hooks
+  window.__game = {
+    reset() { Game.engine.reset(); },
+    step(input) {
+      if (typeof input === "string") {
+        if (input === "reset") return Game.engine.reset();
+        if (input === "undo") return Game.engine.undo();
+        if (input === "next") return nextLevel();
+      }
+      if (input && input.dir) Game.engine.movePlayer(input.dir);
+    },
+    getState() {
+      const s = Game.engine.getState();
+      return {
+        levelId: s.levelId,
+        width: s.width, height: s.height,
+        entities: s.entities.map(e => ({
+          type: e.type, category: e.category, x: e.x, y: e.y, props: [...e.props]
+        })),
+      };
+    },
+    isWin()  { return Game.engine.getState().win; },
+    isLose() { return Game.engine.getState().lose; },
+    loadLevel(id) {
+      const idx = Game.levels.list.findIndex(l => l.id === id);
+      if (idx >= 0) loadByIdx(idx);
+    },
+    listLevels() { return Game.levels.list.map(l => l.id); },
+  };
+})();
   </script>
 </body>
 </html>

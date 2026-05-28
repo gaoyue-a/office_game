@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>rules.js 测试</title>
+<style>
+  body { font-family: monospace; white-space: pre-wrap; padding: 20px; line-height: 1.6; }
+  .ok { color: #27ae60; }
+  .fail { color: #c0392b; font-weight: bold; }
+</style>
+</head>
+<body>
+<script src="assets.js"></script>
+<script src="rules.js"></script>
+<script>
+const log = [];
+function pass(msg) { log.push('<span class="ok">✓ ' + msg + '</span>'); }
+function fail(msg) { log.push('<span class="fail">✗ ' + msg + '</span>'); }
+function check(cond, okMsg, failMsg) { cond ? pass(okMsg) : fail(failMsg); }
+
+// =====================================================
+// Step 5: parse + apply
+// =====================================================
+(function step5() {
+  const ents = [
+    {id:"a", type:"TEXT_人", category:"text", x:0,y:0, props:new Set()},
+    {id:"b", type:"TEXT_可", category:"text", x:1,y:0, props:new Set()},
+    {id:"c", type:"TEXT_推", category:"text", x:2,y:0, props:new Set()},
+    {id:"d", type:"TEXT_梯", category:"text", x:0,y:1, props:new Set()},
+    {id:"e", type:"TEXT_为", category:"text", x:1,y:1, props:new Set()},
+    {id:"f", type:"TEXT_归", category:"text", x:2,y:1, props:new Set()},
+    {id:"g", type:"人", category:"object", x:5,y:5, props:new Set()},
+    {id:"h", type:"梯", category:"object", x:6,y:5, props:new Set()},
+  ];
+  const rs = Game.rules.parse(ents);
+  console.log("[Step5] 规则:", rs);
+  check(rs.length === 2, "Step5 parse 出 2 条规则", "Step5 parse 规则数错: " + rs.length);
+
+  Game.rules.apply(rs, ents);
+  const player = ents.find(e => e.type === "人");
+  const exit = ents.find(e => e.type === "梯");
+  check(player.props.has("YOU"), "人 → YOU", "人 缺 YOU");
+  check(player.props.has("PUSH"), "人 → PUSH", "人 缺 PUSH");
+  check(exit.props.has("WIN"), "梯 → WIN", "梯 缺 WIN");
+
+  // 字牌应有 PUSH
+  const textTile = ents.find(e => e.id === "a");
+  check(textTile.props.has("PUSH"), "字牌默认 PUSH", "字牌缺 PUSH");
+
+  // describe
+  const d = Game.rules.describe(rs[0]);
+  console.log("[Step5] describe:", d);
+  check(typeof d === "string" && d.includes("——"), "describe 文案 OK", "describe 文案有误");
+})();
+
+// =====================================================
+// Step 6a: TRANSFORM —— 单 化 墙
+// =====================================================
+(function step6Transform() {
+  const ents2 = [
+    {id:"x1", type:"TEXT_单", category:"text", x:0,y:0, props:new Set()},
+    {id:"x2", type:"TEXT_化", category:"text", x:1,y:0, props:new Set()},
+    {id:"x3", type:"TEXT_墙", category:"text", x:2,y:0, props:new Set()},
+    {id:"x4", type:"单", category:"object", x:5,y:5, props:new Set()},
+  ];
+  const rs2 = Game.rules.parse(ents2);
+  console.log("[Step6 TRANSFORM] 规则:", rs2);
+  Game.rules.apply(rs2, ents2);
+  const transformed = ents2.find(e => e.id === "x4");
+  check(transformed && transformed.type === "墙",
+        "TRANSFORM: 单 化 墙 OK", "TRANSFORM 失败: " + (transformed && transformed.type));
+})();
+
+// =====================================================
+// Step 6b: CLEAR —— 咖 克 会
+// =====================================================
+(function step6Clear() {
+  const ents3 = [
+    {id:"y1", type:"TEXT_咖", category:"text", x:0,y:0, props:new Set()},
+    {id:"y2", type:"TEXT_克", category:"text", x:1,y:0, props:new Set()},
+    {id:"y3", type:"TEXT_会", category:"text", x:2,y:0, props:new Set()},
+    {id:"y4", type:"咖", category:"object", x:5,y:5, props:new Set()},
+    {id:"y5", type:"会", category:"object", x:5,y:6, props:new Set()},
+  ];
+  const rs3 = Game.rules.parse(ents3);
+  Game.rules.apply(rs3, ents3);
+  const stillCoffee = ents3.find(e => e.id === "y4");
+  const stillMeeting = ents3.find(e => e.id === "y5");
+  check(!stillCoffee && !stillMeeting,
+        "CLEAR: 咖 克 会 (相邻消除) OK",
+        "CLEAR 失败: coffee=" + !!stillCoffee + " meeting=" + !!stillMeeting);
+
+  // 不相邻则不消除
+  const ents4 = [
+    {id:"z1", type:"TEXT_咖", category:"text", x:0,y:0, props:new Set()},
+    {id:"z2", type:"TEXT_克", category:"text", x:1,y:0, props:new Set()},
+    {id:"z3", type:"TEXT_会", category:"text", x:2,y:0, props:new Set()},
+    {id:"z4", type:"咖", category:"object", x:5,y:5, props:new Set()},
+    {id:"z5", type:"会", category:"object", x:8,y:8, props:new Set()},
+  ];
+  const rs4 = Game.rules.parse(ents4);
+  Game.rules.apply(rs4, ents4);
+  check(ents4.find(e => e.id === "z4") && ents4.find(e => e.id === "z5"),
+        "CLEAR: 不相邻则保留 OK", "CLEAR 误伤了不相邻实体");
+})();
+
+// =====================================================
+// 额外: 纵向规则 + 多属性共存
+// =====================================================
+(function extra() {
+  // 纵向「门 禁 行」
+  const ents = [
+    {id:"v1", type:"TEXT_门", category:"text", x:0,y:0, props:new Set()},
+    {id:"v2", type:"TEXT_禁", category:"text", x:0,y:1, props:new Set()},
+    {id:"v3", type:"TEXT_行", category:"text", x:0,y:2, props:new Set()},
+    // 横向「门 可 推」
+    {id:"v4", type:"TEXT_门", category:"text", x:3,y:5, props:new Set()},
+    {id:"v5", type:"TEXT_可", category:"text", x:4,y:5, props:new Set()},
+    {id:"v6", type:"TEXT_推", category:"text", x:5,y:5, props:new Set()},
+    {id:"v7", type:"门", category:"object", x:6,y:6, props:new Set()},
+  ];
+  const rs = Game.rules.parse(ents);
+  console.log("[Extra] 规则:", rs);
+  check(rs.length === 2, "纵+横 2 条规则", "纵+横 规则数错: " + rs.length);
+  Game.rules.apply(rs, ents);
+  const door = ents.find(e => e.id === "v7");
+  check(door.props.has("STOP") && door.props.has("PUSH"),
+        "门 同时具备 STOP+PUSH", "多属性共存失败: " + [...door.props].join(","));
+})();
+
+// =====================================================
+// 额外: OPEN —— 卡 开 门
+// =====================================================
+(function openTest() {
+  const ents = [
+    {id:"o1", type:"TEXT_卡", category:"text", x:0,y:0, props:new Set()},
+    {id:"o2", type:"TEXT_开", category:"text", x:1,y:0, props:new Set()},
+    {id:"o3", type:"TEXT_门", category:"text", x:2,y:0, props:new Set()},
+    {id:"o4", type:"人", category:"object", x:5,y:5, props:new Set()},
+    {id:"o5", type:"卡", category:"object", x:5,y:6, props:new Set()},  // 与玩家相邻
+    {id:"o6", type:"门", category:"object", x:7,y:7, props:new Set()},
+  ];
+  const rs = Game.rules.parse(ents);
+  Game.rules.apply(rs, ents);
+  const card = ents.find(e => e.id === "o5");
+  const door = ents.find(e => e.id === "o6");
+  check(card.props.has("KEY_FOR_门"), "卡 → KEY_FOR_门", "卡 缺 KEY_FOR_门");
+  check(door.props.has("PASSABLE"), "门 → PASSABLE (卡与玩家相邻)", "门 缺 PASSABLE");
+
+  // 远离则不通
+  const ents2 = [
+    {id:"p1", type:"TEXT_卡", category:"text", x:0,y:0, props:new Set()},
+    {id:"p2", type:"TEXT_开", category:"text", x:1,y:0, props:new Set()},
+    {id:"p3", type:"TEXT_门", category:"text", x:2,y:0, props:new Set()},
+    {id:"p4", type:"人", category:"object", x:5,y:5, props:new Set()},
+    {id:"p5", type:"卡", category:"object", x:8,y:8, props:new Set()},  // 远离
+    {id:"p6", type:"门", category:"object", x:7,y:7, props:new Set()},
+  ];
+  const rs2 = Game.rules.parse(ents2);
+  Game.rules.apply(rs2, ents2);
+  const door2 = ents2.find(e => e.id === "p6");
+  check(!door2.props.has("PASSABLE"), "卡远离时 门 无 PASSABLE", "OPEN 距离判定失败");
+})();
+
+document.body.innerHTML = log.join("\n");
+</script>
+</body>
+</html>

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>test_engine</title>
+<style>
+  body { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; padding: 20px; line-height: 1.8; }
+  .pass { color: #27ae60; font-weight: bold; }
+  .fail { color: #c0392b; font-weight: bold; }
+  pre { background: #f4f4f4; padding: 8px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h2>engine.js 自检</h2>
+<div id="log"></div>
+
+<script src="assets.js"></script>
+<script src="engine.js"></script>
+<script>
+const logEl = document.getElementById("log");
+function line(html) { logEl.insertAdjacentHTML("beforeend", html + "<br>"); }
+function pass(name) { line(`<span class="pass">✓</span> ${name}`); }
+function fail(name, msg) { line(`<span class="fail">✗</span> ${name} — ${msg}`); }
+
+let allPass = true;
+function expect(name, cond, msg) {
+  if (cond) pass(name);
+  else { fail(name, msg || "expectation failed"); allPass = false; }
+}
+
+// ============================================================
+// Test 1: init
+// ============================================================
+(function test_init() {
+  // 重置 Game.rules，模拟 rules 未加载（engine 应自我守护）
+  if (window.Game) delete window.Game.rules;
+
+  const lv = {
+    id: "test_init", name: "init test", hint: "",
+    width: 3, height: 3,
+    entities: [
+      { type: "人", x: 1, y: 1 },
+      { type: "梯", x: 2, y: 1 },
+      { type: "TEXT_可", x: 0, y: 0 },
+    ],
+  };
+  Game.engine.init(lv);
+  const s = Game.engine.getState();
+
+  expect("init: state.width=3", s.width === 3);
+  expect("init: state.height=3", s.height === 3);
+  expect("init: entities.length=3", s.entities.length === 3);
+  expect("init: 人 是 object", s.entities.find(e => e.type === "人").category === "object");
+  expect("init: TEXT_可 是 text", s.entities.find(e => e.type === "TEXT_可").category === "text");
+  expect("init: 每个实体都有 Set props", s.entities.every(e => e.props instanceof Set));
+  expect("init: 未胜利未失败", s.win === false && s.lose === false);
+  expect("init: levelId 正确", s.levelId === "test_init");
+})();
+
+// ============================================================
+// Test 2: push + undo（mock rules.apply）
+// ============================================================
+(function test_push_undo() {
+  // 安装 mock rules
+  window.Game.rules = {
+    parse: function () { return []; },
+    apply: function (rs, ents) {
+      for (const e of ents) {
+        e.props.clear();
+        if (e.type === "人") e.props.add("YOU");
+        if (e.category === "text") e.props.add("PUSH");
+        if (e.type === "墙") e.props.add("STOP");
+      }
+    },
+    describe: function () { return ""; },
+  };
+
+  const lv = {
+    id: "test_push", name: "push test", hint: "",
+    width: 5, height: 1,
+    entities: [
+      { type: "人",      x: 0, y: 0 },
+      { type: "TEXT_人", x: 1, y: 0 },
+      { type: "墙",      x: 3, y: 0 },
+      { type: "梯",      x: 4, y: 0 },
+    ],
+  };
+  Game.engine.init(lv);
+
+  // 初始位置
+  let p = Game.engine.getState().entities.find(e => e.type === "人");
+  let t = Game.engine.getState().entities.find(e => e.type === "TEXT_人");
+  expect("push: 初始 人@0", p.x === 0);
+  expect("push: 初始 TEXT_人@1", t.x === 1);
+
+  // 第一步：人 right → 推动字牌
+  Game.engine.movePlayer("right");
+  p = Game.engine.getState().entities.find(e => e.type === "人");
+  t = Game.engine.getState().entities.find(e => e.type === "TEXT_人");
+  expect("push: 推后 人@1", p.x === 1, "实际 x=" + p.x);
+  expect("push: 推后 TEXT_人@2", t.x === 2, "实际 x=" + t.x);
+
+  // 第二步：人 right → 字牌@2 想推到@3 但@3 是墙(STOP)，不能动；人不能动
+  Game.engine.movePlayer("right");
+  p = Game.engine.getState().entities.find(e => e.type === "人");
+  t = Game.engine.getState().entities.find(e => e.type === "TEXT_人");
+  expect("push: 撞墙后 人仍@1", p.x === 1, "实际 x=" + p.x);
+  expect("push: 撞墙后 TEXT_人仍@2", t.x === 2, "实际 x=" + t.x);
+
+  // undo → 回到推动后的状态
+  Game.engine.undo();
+  p = Game.engine.getState().entities.find(e => e.type === "人");
+  // （撞墙没消耗 history，所以一次 undo 直接回到 init 状态）
+  expect("undo: 第一次撤销回到起点 人@0", p.x === 0, "实际 x=" + p.x);
+
+  // 撞墙时 history 未增长（因为我们的 movePlayer 在 fail 时 pop 了）
+  // 再 undo 应当无效果（栈空）
+  Game.engine.undo();
+  p = Game.engine.getState().entities.find(e => e.type === "人");
+  expect("undo: 空栈再撤销不报错且人仍@0", p.x === 0);
+
+  // 撞边界测试
+  Game.engine.init(lv);
+  Game.engine.movePlayer("left"); // 撞左边界
+  p = Game.engine.getState().entities.find(e => e.type === "人");
+  expect("bound: 撞左边界 人仍@0", p.x === 0);
+})();
+
+// ============================================================
+// Test 3: 胜利判定
+// ============================================================
+(function test_win() {
+  window.Game.rules = {
+    parse: function () { return []; },
+    apply: function (rs, ents) {
+      for (const e of ents) {
+        e.props.clear();
+        if (e.type === "人") e.props.add("YOU");
+        if (e.type === "梯") e.props.add("WIN");
+      }
+    },
+    describe: function () { return ""; },
+  };
+
+  Game.engine.init({
+    id: "test_win", name: "win", hint: "",
+    width: 3, height: 1,
+    entities: [
+      { type: "人", x: 0, y: 0 },
+      { type: "梯", x: 2, y: 0 },
+    ],
+  });
+
+  expect("win: 初始未胜利", Game.engine.getState().win === false);
+  Game.engine.movePlayer("right"); // 0 → 1
+  expect("win: 一步后未胜利", Game.engine.getState().win === false);
+  Game.engine.movePlayer("right"); // 1 → 2 (踩梯)
+  expect("win: 踩梯胜利", Game.engine.getState().win === true);
+
+  // 胜利后再移动应被锁
+  const xBefore = Game.engine.getState().entities.find(e => e.type === "人").x;
+  Game.engine.movePlayer("left");
+  const xAfter = Game.engine.getState().entities.find(e => e.type === "人").x;
+  expect("win: 胜利后移动被锁", xBefore === xAfter);
+
+  // reset 应回到初始
+  Game.engine.reset();
+  const s = Game.engine.getState();
+  expect("win: reset 后未胜利", s.win === false);
+  expect("win: reset 后 人@0", s.entities.find(e => e.type === "人").x === 0);
+})();
+
+// ============================================================
+// Test 4: onAfterStep 钩子
+// ============================================================
+(function test_hook() {
+  let count = 0;
+  Game.engine.onAfterStep = function () { count++; };
+  Game.engine.init({
+    id: "hk", name: "hook", hint: "",
+    width: 3, height: 1,
+    entities: [{ type: "人", x: 0, y: 0 }],
+  });
+  expect("hook: init 触发 onAfterStep", count === 1);
+  Game.engine.movePlayer("right");
+  expect("hook: move 触发 onAfterStep", count === 2);
+  Game.engine.undo();
+  expect("hook: undo 触发 onAfterStep", count === 3);
+  Game.engine.onAfterStep = null;
+})();
+
+// ============================================================
+// Summary
+// ============================================================
+line("<hr>");
+if (allPass) {
+  line(`<span class="pass">✓ Task 2A 全部 PASS（init / push+undo / win / hook）</span>`);
+  document.title = "engine PASS";
+} else {
+  line(`<span class="fail">✗ 有用例失败，见上</span>`);
+  document.title = "engine FAIL";
+}
+</script>
+</body>
+</html>

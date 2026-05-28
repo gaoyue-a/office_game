@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>levels.js 校验</title>
+  <style>
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f4f1ea;
+      color: #222;
+      padding: 24px;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    h1 { margin-top: 0; }
+    .summary {
+      padding: 12px 16px;
+      background: #fff;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+      font-size: 16px;
+    }
+    .summary.ok { border-left: 5px solid #27ae60; }
+    .summary.bad { border-left: 5px solid #c0392b; }
+    .lv {
+      padding: 10px 14px;
+      background: #fff;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .ok-mark { color: #27ae60; font-weight: bold; }
+    .bad-mark { color: #c0392b; font-weight: bold; }
+    .errs {
+      color: #c0392b;
+      font-size: 13px;
+      margin-left: auto;
+      max-width: 60%;
+      text-align: right;
+    }
+    .lv-id { font-weight: 600; min-width: 36px; }
+    .lv-name { min-width: 180px; }
+    .lv-size { color: #666; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>levels.js 校验</h1>
+  <div id="summary" class="summary">加载中...</div>
+  <div id="list"></div>
+
+  <script src="assets.js"></script>
+  <script src="levels.js"></script>
+  <script>
+    (function () {
+      const list = (window.Game && Game.levels && Game.levels.list) || [];
+      const summaryEl = document.getElementById("summary");
+      const listEl = document.getElementById("list");
+
+      let okCount = 0;
+      let badCount = 0;
+      const badIds = [];
+
+      let html = "";
+      for (const lv of list) {
+        const v = Game.levels.validate(lv);
+        if (v.ok) okCount++;
+        else { badCount++; badIds.push(lv.id); }
+        const mark = v.ok
+          ? '<span class="ok-mark">✓</span>'
+          : '<span class="bad-mark">✗</span>';
+        const errs = v.ok
+          ? ""
+          : `<div class="errs">${v.errors.map((e) => escape(e)).join("; ")}</div>`;
+        html += `<div class="lv">
+          ${mark}
+          <div class="lv-id">${escape(lv.id || "??")}</div>
+          <div class="lv-name">${escape(lv.name || "")}</div>
+          <div class="lv-size">${lv.width}×${lv.height} · ${lv.entities ? lv.entities.length : 0} 实体</div>
+          ${errs}
+        </div>`;
+      }
+      listEl.innerHTML = html;
+
+      const total = list.length;
+      if (badCount === 0 && total === 20) {
+        summaryEl.className = "summary ok";
+        summaryEl.innerHTML = `<strong>✓ 全部通过</strong>：共 ${total} 关，${okCount} ✓，${badCount} ✗`;
+      } else {
+        summaryEl.className = "summary bad";
+        summaryEl.innerHTML = `<strong>✗ 校验失败</strong>：共 ${total} 关（期望 20），${okCount} ✓，${badCount} ✗${badCount > 0 ? "（失败：" + badIds.join(", ") + "）" : ""}`;
+      }
+
+      function escape(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

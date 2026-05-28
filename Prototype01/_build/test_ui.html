@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>UI 测试 —— 准点下班 Prototype 01</title>
+  <style>
+    /* ============================================================
+       主题变量
+       ============================================================ */
+    :root {
+      --bg: #f4f1ea;
+      --bg-grad: linear-gradient(135deg, #f4f1ea 0%, #ece6d8 100%);
+      --grid-bg: #e8e3d6;
+      --grid-cell-bg: #f0ebde;
+      --grid-line: rgba(0,0,0,0.05);
+
+      --tile-noun-bg: #fff4c2;   /* 名词 黄色便利贴 */
+      --tile-verb-bg: #ffdac1;   /* 动词 橙色便签 */
+      --tile-attr-bg: #c8e8d1;   /* 属性 绿色便签 */
+      --tile-border: rgba(0,0,0,0.18);
+      --tile-shadow: 0 2px 3px rgba(0,0,0,0.12), 0 1px 0 rgba(255,255,255,0.6) inset;
+
+      --player: #e74c3c;
+      --warn: #c0392b;
+      --ok: #27ae60;
+      --ink: #2c3e50;
+      --ink-soft: #5a6b7a;
+
+      --shadow: 0 2px 6px rgba(0,0,0,0.08);
+      --shadow-strong: 0 8px 24px rgba(0,0,0,0.18);
+
+      --font: "PingFang SC","Microsoft YaHei","Hiragino Sans GB","Helvetica Neue",sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      font-family: var(--font);
+      background: var(--bg-grad);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    /* ============================================================
+       布局
+       ============================================================ */
+    .game-wrap {
+      display: flex;
+      max-width: 1280px;
+      margin: 24px auto;
+      gap: 24px;
+      padding: 0 20px;
+      align-items: flex-start;
+    }
+    .game-main {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sidebar {
+      flex: 1;
+      min-width: 280px;
+      max-width: 360px;
+      background: #ffffff;
+      padding: 18px 20px;
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(0,0,0,0.04);
+    }
+    .sidebar h3 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      color: var(--ink-soft);
+      letter-spacing: 2px;
+      font-weight: 600;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 8px;
+    }
+
+    /* ============================================================
+       HUD（关卡头）
+       ============================================================ */
+    .hud {
+      font-size: 14px;
+      color: var(--ink-soft);
+      padding: 8px 14px;
+      background: #ffffff;
+      border-radius: 6px;
+      box-shadow: var(--shadow);
+      align-self: flex-start;
+      border-left: 4px solid #6c8ea4;
+    }
+    .hud strong {
+      color: var(--ink);
+      margin-right: 6px;
+      letter-spacing: 1px;
+    }
+    .hud .lv-name {
+      color: #6c8ea4;
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       网格
+       ============================================================ */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(var(--cols), var(--cell));
+      grid-template-rows: repeat(var(--rows), var(--cell));
+      background: var(--grid-bg);
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: var(--shadow), 0 0 0 1px rgba(0,0,0,0.04) inset;
+      position: relative;
+      gap: 2px;
+    }
+    .cell {
+      background: var(--grid-cell-bg);
+      border: 1px solid var(--grid-line);
+      border-radius: 3px;
+    }
+
+    /* ============================================================
+       实体（共用）
+       ============================================================ */
+    .ent {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      transition: all 0.12s ease;
+      user-select: none;
+      pointer-events: auto;
+      cursor: default;
+      position: relative;
+    }
+    .ent img {
+      width: 80%; height: 80%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    /* 对象类 emoji */
+    .tile-obj {
+      font-size: 30px;
+      filter: drop-shadow(0 1px 1px rgba(0,0,0,0.15));
+    }
+
+    /* ============================================================
+       字牌（便利贴风格）
+       ============================================================ */
+    .tile-text {
+      font-size: 22px;
+      font-weight: 700;
+      border: 1px solid var(--tile-border);
+      border-radius: 4px;
+      box-shadow: var(--tile-shadow);
+      margin: 3px;
+      color: #3b2f12;
+      letter-spacing: 1px;
+      transform: rotate(-0.5deg);
+    }
+    .tile-text:hover {
+      transform: rotate(0) translateY(-1px) scale(1.04);
+      z-index: 5;
+    }
+    .tile-noun { background: var(--tile-noun-bg); }
+    .tile-verb { background: var(--tile-verb-bg); transform: rotate(0.5deg); }
+    .tile-verb:hover { transform: rotate(0) translateY(-1px) scale(1.04); }
+    .tile-attr { background: var(--tile-attr-bg); transform: rotate(-0.3deg); }
+
+    /* ============================================================
+       状态附加
+       ============================================================ */
+    .ent.is-you {
+      color: var(--player);
+      transform: scale(1.05);
+      text-shadow: 0 0 6px rgba(231,76,60,0.35);
+      z-index: 3;
+    }
+    .ent.is-you::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border: 2px solid var(--player);
+      border-radius: 50%;
+      opacity: 0.5;
+      pointer-events: none;
+      animation: youRing 1.8s ease-in-out infinite;
+    }
+    @keyframes youRing {
+      0%,100% { opacity: 0.35; transform: scale(1); }
+      50%     { opacity: 0.65; transform: scale(1.1); }
+    }
+    .ent.is-win {
+      animation: winPulse 1.4s ease-in-out infinite;
+      z-index: 2;
+    }
+    @keyframes winPulse {
+      0%,100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(39,174,96,0)); }
+      50%     { transform: scale(1.12); filter: drop-shadow(0 0 8px rgba(39,174,96,0.65)); }
+    }
+    .ent.is-lose {
+      filter: drop-shadow(0 0 4px rgba(192,57,43,0.45));
+    }
+    .ent.is-stop {
+      filter: drop-shadow(0 0 2px rgba(127,140,141,0.5));
+    }
+
+    /* ============================================================
+       规则栏
+       ============================================================ */
+    .rules {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 16px;
+    }
+    .rules li {
+      padding: 8px 10px;
+      background: #f9f7f1;
+      border-left: 3px solid #c8e8d1;
+      border-radius: 4px;
+      font-size: 13px;
+      margin-bottom: 5px;
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .rules li[data-effect="STOP"]      { border-left-color: #95a5a6; background: #f5f5f5; }
+    .rules li[data-effect="LOSE"]      { border-left-color: var(--warn); background: #fdf3f2; }
+    .rules li[data-effect="WIN"]       { border-left-color: var(--ok);   background: #f2faf4; }
+    .rules li[data-effect="PUSH"]      { border-left-color: #f39c12; background: #fdf8ef; }
+    .rules li[data-effect="OPEN"]      { border-left-color: #3498db; background: #f1f7fc; }
+    .rules li[data-effect="TRANSFORM"] { border-left-color: #9b59b6; background: #f7f1fa; }
+    .rules li[data-effect="CLEAR"]     { border-left-color: #8e44ad; background: #f5edf7; }
+    .rules li.empty {
+      color: #aaa;
+      background: #fafafa;
+      border-left-color: #ddd;
+      font-style: italic;
+    }
+
+    /* ============================================================
+       提示与控制
+       ============================================================ */
+    .hint {
+      padding: 10px 14px;
+      background: #fffce0;
+      border: 1px dashed #e0c45c;
+      border-radius: 6px;
+      font-size: 13px;
+      color: #6a5816;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      align-self: flex-start;
+      max-width: var(--max-hint-w, 600px);
+    }
+    .controls {
+      font-size: 12px;
+      color: var(--ink-soft);
+      line-height: 1.7;
+      border-top: 1px solid #eee;
+      padding-top: 10px;
+    }
+    .controls .key-row b {
+      display: inline-block;
+      padding: 1px 6px;
+      background: #f0ebde;
+      border: 1px solid #d4cdb8;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 0 2px;
+    }
+
+    /* ============================================================
+       Overlay 胜利/失败
+       ============================================================ */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 25, 35, 0.55);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      animation: fadeIn 0.2s ease;
+    }
+    @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+    .banner {
+      background: #fff;
+      padding: 36px 48px;
+      border-radius: 14px;
+      text-align: center;
+      box-shadow: var(--shadow-strong);
+      min-width: 320px;
+      position: relative;
+      animation: slideIn 0.28s ease;
+    }
+    @keyframes slideIn {
+      from { transform: translateY(20px); opacity: 0; }
+      to   { transform: translateY(0); opacity: 1; }
+    }
+    .banner .big {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      letter-spacing: 3px;
+    }
+    .banner .small {
+      font-size: 13px;
+      color: var(--ink-soft);
+      margin: 6px 0;
+    }
+    .banner .hint-row {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px dashed #ddd;
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .banner .hint-row b {
+      display: inline-block;
+      padding: 1px 6px;
+      background: #f0ebde;
+      border: 1px solid #d4cdb8;
+      border-radius: 3px;
+      font-size: 11px;
+      color: var(--ink);
+      margin: 0 2px;
+    }
+    .banner .stamp {
+      position: absolute;
+      top: -18px; right: -16px;
+      padding: 6px 14px;
+      background: var(--ok);
+      color: #fff;
+      font-size: 13px;
+      letter-spacing: 4px;
+      border-radius: 4px;
+      transform: rotate(8deg);
+      box-shadow: 0 3px 8px rgba(0,0,0,0.2);
+      font-weight: 700;
+    }
+    .banner .stamp-lose { background: var(--warn); }
+    .banner-win .big { color: var(--ok); }
+    .banner-lose .big { color: var(--warn); }
+
+    /* ============================================================
+       测试控制面板
+       ============================================================ */
+    .test-panel {
+      max-width: 1280px;
+      margin: 24px auto 8px;
+      padding: 0 20px;
+    }
+    .test-panel-inner {
+      background: #fff;
+      padding: 12px 16px;
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      font-size: 13px;
+      color: var(--ink-soft);
+    }
+    .test-panel button {
+      padding: 6px 14px;
+      margin-right: 8px;
+      background: #6c8ea4;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      font-family: var(--font);
+    }
+    .test-panel button:hover { background: #557388; }
+    .test-panel .label {
+      color: var(--ink);
+      font-weight: 600;
+      margin-right: 12px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="test-panel">
+  <div class="test-panel-inner">
+    <span class="label">UI 渲染测试</span>
+    <button onclick="renderScene('normal')">正常关卡</button>
+    <button onclick="renderScene('win')">胜利 overlay</button>
+    <button onclick="renderScene('lose')">失败 overlay</button>
+    <button onclick="renderScene('big')">大型关卡</button>
+    <button onclick="renderScene('all_props')">多属性展示</button>
+    <span style="color:#999;margin-left:12px">悬浮字牌看 tooltip · 玩家红圈 · 终点脉冲</span>
+  </div>
+</div>
+
+<div id="app"></div>
+
+<!-- 加载依赖 -->
+<script src="assets.js"></script>
+<script src="rules.js"></script>
+<script src="ui.js"></script>
+
+<script>
+// ================================================================
+// 构造 mock entities
+// ================================================================
+function mkEnt(id, type, x, y, props) {
+  return {
+    id: id,
+    type: type,
+    category: type.startsWith("TEXT_") ? "text" : "object",
+    x: x, y: y,
+    props: new Set(props || []),
+  };
+}
+
+// 标准关卡：模拟 Level 01 "迟到的闸机"
+function buildNormal() {
+  const ents = [
+    // 顶部已拼三条规则
+    mkEnt("e1", "TEXT_人", 0, 0, ["PUSH"]),
+    mkEnt("e2", "TEXT_可", 1, 0, ["PUSH"]),
+    mkEnt("e3", "TEXT_推", 2, 0, ["PUSH"]),
+    mkEnt("e4", "TEXT_门", 4, 0, ["PUSH"]),
+    mkEnt("e5", "TEXT_禁", 5, 0, ["PUSH"]),
+    mkEnt("e6", "TEXT_行", 6, 0, ["PUSH"]),
+    // 底部 梯 为 归
+    mkEnt("e7", "TEXT_梯", 0, 4, ["PUSH"]),
+    mkEnt("e8", "TEXT_为", 1, 4, ["PUSH"]),
+    mkEnt("e9", "TEXT_归", 2, 4, ["PUSH"]),
+    // 玩家与对象
+    mkEnt("p",  "人", 1, 2, ["YOU", "PUSH"]),
+    mkEnt("d",  "门", 4, 2, ["STOP"]),
+    mkEnt("l",  "梯", 6, 2, ["WIN"]),
+    // 待拼字牌
+    mkEnt("t1", "TEXT_卡", 3, 3, ["PUSH"]),
+    mkEnt("t2", "TEXT_开", 4, 3, ["PUSH"]),
+    mkEnt("t3", "TEXT_门", 5, 3, ["PUSH"]),
+  ];
+  return {
+    width: 8, height: 5,
+    entities: ents,
+    win: false, lose: false,
+    levelId: "01",
+    level: { name: "迟到的闸机", hint: "把「卡 开 门」三个字牌拼成一行，门就开了。方向键移动。" },
+  };
+}
+
+function buildBig() {
+  const ents = [
+    // 多种字牌横纵摆放
+    mkEnt("a1", "TEXT_人", 0, 0, ["PUSH"]),
+    mkEnt("a2", "TEXT_可", 1, 0, ["PUSH"]),
+    mkEnt("a3", "TEXT_推", 2, 0, ["PUSH"]),
+    mkEnt("a4", "TEXT_门", 4, 0, ["PUSH"]),
+    mkEnt("a5", "TEXT_禁", 5, 0, ["PUSH"]),
+    mkEnt("a6", "TEXT_行", 6, 0, ["PUSH"]),
+    mkEnt("a7", "TEXT_管", 8, 0, ["PUSH"]),
+    mkEnt("a8", "TEXT_为", 9, 0, ["PUSH"]),
+    mkEnt("a9", "TEXT_陷", 10, 0, ["PUSH"]),
+
+    mkEnt("b1", "TEXT_梯", 0, 8, ["PUSH"]),
+    mkEnt("b2", "TEXT_为", 1, 8, ["PUSH"]),
+    mkEnt("b3", "TEXT_归", 2, 8, ["PUSH"]),
+    mkEnt("b4", "TEXT_会", 4, 8, ["PUSH"]),
+    mkEnt("b5", "TEXT_禁", 5, 8, ["PUSH"]),
+    mkEnt("b6", "TEXT_行", 6, 8, ["PUSH"]),
+
+    // 实体
+    mkEnt("p",  "人", 1, 4, ["YOU", "PUSH"]),
+    mkEnt("d1", "门", 3, 4, ["STOP"]),
+    mkEnt("m",  "管", 6, 4, ["LOSE"]),
+    mkEnt("hu", "会", 5, 5, []),
+    mkEnt("hu2","会", 5, 3, []),
+    mkEnt("la", "灯", 9, 4, []),
+    mkEnt("lift","梯", 11, 4, ["WIN"]),
+    mkEnt("ka", "卡", 2, 6, []),
+
+    // 散落字牌
+    mkEnt("c1", "TEXT_卡", 7, 7, ["PUSH"]),
+    mkEnt("c2", "TEXT_开", 8, 7, ["PUSH"]),
+    mkEnt("c3", "TEXT_门", 9, 7, ["PUSH"]),
+    mkEnt("c4", "TEXT_咖", 10, 6, ["PUSH"]),
+    mkEnt("c5", "TEXT_克", 11, 6, ["PUSH"]),
+    mkEnt("c6", "TEXT_灯", 12, 6, ["PUSH"]),
+    mkEnt("ka2","咖", 10, 5, []),
+  ];
+  return {
+    width: 13, height: 9,
+    entities: ents,
+    win: false, lose: false,
+    levelId: "20",
+    level: { name: "准点下班", hint: "今晚必须准点。用会议挡主管，工牌开门，咖啡清灯。" },
+  };
+}
+
+function buildAllProps() {
+  // 展示所有字牌类型，便于查看不同颜色的便利贴
+  const ents = [];
+  const nouns = window.WORD_TABLE.nouns;
+  const verbs = window.WORD_TABLE.verbs;
+  const attrs = window.WORD_TABLE.attrs;
+  let i = 0;
+  nouns.forEach((n, idx) => ents.push(mkEnt("n"+idx, "TEXT_"+n, idx, 0, ["PUSH"])));
+  verbs.forEach((v, idx) => ents.push(mkEnt("v"+idx, "TEXT_"+v, idx, 1, ["PUSH"])));
+  attrs.forEach((a, idx) => ents.push(mkEnt("a"+idx, "TEXT_"+a, idx, 2, ["PUSH"])));
+  // 所有对象类
+  nouns.forEach((n, idx) => ents.push(mkEnt("o"+idx, n, idx, 4, [])));
+  // 玩家高亮
+  ents.push(mkEnt("p", "人", 0, 5, ["YOU", "PUSH"]));
+  // 胜利标记
+  ents.push(mkEnt("w", "梯", 3, 5, ["WIN"]));
+  // 失败标记
+  ents.push(mkEnt("ls", "管", 6, 5, ["LOSE"]));
+  // 阻挡
+  ents.push(mkEnt("st", "墙", 4, 5, ["STOP"]));
+  return {
+    width: 14, height: 6,
+    entities: ents,
+    win: false, lose: false,
+    levelId: "DEMO",
+    level: { name: "字牌色板", hint: "黄=名词 · 橙=连接词 · 绿=属性 · 红圈=玩家 · 脉冲=出口" },
+  };
+}
+
+// ================================================================
+// 渲染调度
+// ================================================================
+let currentState = buildNormal();
+
+function renderScene(kind) {
+  if (kind === "normal") currentState = buildNormal();
+  else if (kind === "big") currentState = buildBig();
+  else if (kind === "all_props") currentState = buildAllProps();
+  else if (kind === "win") {
+    currentState = buildNormal();
+    currentState.win = true;
+  } else if (kind === "lose") {
+    currentState = buildNormal();
+    currentState.lose = true;
+  }
+  Game.ui.render(currentState);
+}
+
+// 启动
+Game.ui.mount(document.getElementById("app"));
+renderScene("normal");
+</script>
+</body>
+</html>
