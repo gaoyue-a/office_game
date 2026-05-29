@@ -193,7 +193,7 @@ mkdir -p g:/game/ActionGame/Prototype01/_build
 // assets.js —— 资源映射表，用户给真实 icon 后只改这里
 window.ASSETS = {
   // ===== 对象类 =====
-  "人":   { glyph: "🧑‍💼", icon: null, color: "#e74c3c", desc: "打工人（你）" },
+  "人":   { glyph: "🧑", icon: null, color: "#e74c3c", desc: "打工人（你）" },
   "门":   { glyph: "🚪", icon: null, color: "#7f8c8d", desc: "门禁/闸机" },
   "卡":   { glyph: "🪪", icon: null, color: "#3498db", desc: "工牌" },
   "梯":   { glyph: "🛗", icon: null, color: "#27ae60", desc: "电梯" },

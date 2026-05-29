@@ -85,12 +85,17 @@
   // ----------------------------------------------------------------
   // apply: 将规则应用到实体 props（原地修改），处理 TRANSFORM/CLEAR
   // ----------------------------------------------------------------
+  // 默认可推的"物品"对象（玩家随身物：钥匙/工具类）
+  const ITEM_TYPES = ["卡", "章", "咖"];
+
   function apply(rules, entities) {
     // 1. 清空所有 props（每帧重算）
     for (const e of entities) {
       e.props.clear();
       // 字牌默认 PUSH（玩家总能推字牌）
       if (e.category === "text") e.props.add("PUSH");
+      // 物品默认 PUSH（玩家可以推着走）
+      if (e.category === "object" && ITEM_TYPES.includes(e.type)) e.props.add("PUSH");
     }
     // 2. 默认：「人」是 YOU
     for (const e of entities) {
@@ -152,15 +157,18 @@
       }
     }
 
-    // 6. OPEN：subject 类型的对象实体存在于场上即可让 target 类型的对象 PASSABLE
-    //    （像永久钥匙，简化玩家心智负担）
+    // 6. OPEN：subject 类型的对象与 target 类型的对象**相邻或同格**时，让该 target PASSABLE
+    //    （像携带钥匙到门前）
+    const adjacentOffsets = [[1,0],[-1,0],[0,1],[0,-1],[0,0]];
     for (const r of rules) {
       if (r.effect !== "OPEN") continue;
-      const hasKey = entities.some(x => x.type === r.subject && x.category === "object");
-      if (hasKey) {
-        for (const e of entities) {
-          if (e.category === "object" && e.type === r.target) {
-            e.props.add("PASSABLE");
+      const subs = entities.filter(x => x.type === r.subject && x.category === "object");
+      const targets = entities.filter(x => x.type === r.target && x.category === "object");
+      for (const s of subs) {
+        for (const [dx, dy] of adjacentOffsets) {
+          const nx = s.x + dx, ny = s.y + dy;
+          for (const t of targets) {
+            if (t.x === nx && t.y === ny) t.props.add("PASSABLE");
           }
         }
       }

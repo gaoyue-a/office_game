@@ -1,0 +1,2719 @@
+<!--
+================================================================================
+ 文件: Prototype01/explore_01.html
+ 用途: Prototype01 的可玩实现。把 prototype01_DesignCard.md 的假设变成可玩 demo。
+ 输入: prototype01_DesignCard.md（设计契约）, ../SampleProject/（风格参考）
+ 输出: 浏览器双击可玩的最小原型
+ 何时被读写:
+   - 读: 人类玩耍；explore_01.qa.js 通过 window.__game hooks 驱动
+   - 写: 实现期间反复迭代；QA 失败后回来修
+ 关联文件:
+   - 上游: prototype01_DesignCard.md
+   - 下游: explore_01.qa.js（依赖 window.__game 接口）
+ 结构: assets / engine / rules / levels / ui / 主控 全部 inline 进单文件
+================================================================================
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>准点下班 —— Prototype 01</title>
+  <style>
+    /* ============================================================
+       DotGothic16 - 萌萌像素中文字体 (完美像素感，完美还原视频字体)
+       ============================================================ */
+    /* Local package: external font import removed; system fallback is used. */
+
+    /* ============================================================
+       主题变量 - 极致还原高保真蜜桃猫咪/温馨工牌风格
+       ============================================================ */
+    :root {
+      --bg: #fdf5e6;
+      --bg-grad: url("./asset/images/bg.png") center/cover no-repeat fixed;
+      --bg-grad-size: cover;
+      
+      --grid-bg: #dfcaa7;
+      --grid-cell-bg: url("./asset/images/floor_tile.png") center/cover no-repeat, #feeecd;
+      --grid-line: rgba(124,90,67,0.15);
+
+      --tile-noun-bg: #fdf1cd;   /* 姜黄马卡龙 - 名词 */
+      --tile-verb-bg: #fcccd0;   /* 草莓欧蕾 - 动词 */
+      --tile-attr-bg: #d0f0d9;   /* 薄荷慕斯 - 属性 */
+      --tile-border: #7c5a43;    /* 标志性的温暖泥褐线 */
+      --tile-shadow: 0 4px 0px #7c5a43;
+
+      --player: #ff4a5a;
+      --warn: #ff6b81;
+      --ok: #6cbc92;
+      --ink: #7c5a43;            /* 泥炭黑棕，告别冰冷深灰 */
+      --ink-soft: #a88a75;       /* 柔和奶茶棕，用于副标题与描述 */
+
+      --shadow: 0 8px 0px #eecba8;
+      --shadow-strong: 0 12px 0px #eecba8;
+
+      /* 优先采用高保真心水像素字体 DotGothic16 */
+      --font: "DotGothic16", "PingFang SC", "Microsoft YaHei", "Comic Sans MS", monospace, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    /* 萌系自定义滚动条 */
+    ::-webkit-scrollbar {
+      width: 10px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #faf0db;
+      border-radius: 5px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #eecba8;
+      border: 3px solid #faf0db;
+      border-radius: 5px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #7c5a43;
+    }
+
+    html, body {
+      margin: 0; padding: 0;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;       /* 使内容绝对垂直水平居中 */
+      justify-content: center;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      overflow: hidden;          /* 关闭原生滚动条，打造全屏沉浸体验 */
+      position: relative;
+    }
+
+    #app {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      overflow: hidden;
+      background: var(--bg);
+      isolation: isolate;
+    }
+
+    /* ============================================================
+       布局与可爱的卡通面板
+       ============================================================ */
+    .game-wrap {
+      display: block;
+      width: 1442px;            /* 与 bg.png 原始尺寸一致，方便内容对齐背景分块 */
+      height: 720px;
+      margin: 0;
+      padding: 0;
+      transform-origin: center center;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(1);
+      z-index: 2;
+      overflow: hidden;
+      isolation: isolate;
+    }
+
+    .stage-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      z-index: 0;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    /* 3D软糯黏土面包卡片 - 游戏主体 */
+    .game-main {
+      position: absolute;
+      left: 178px;
+      top: 54px;
+      width: 596px;
+      height: 560px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      background: transparent;
+      padding: 0;
+      border-radius: 0;
+      box-shadow: none;
+      border: 0;
+      z-index: 1;
+    }
+
+    /* 猫耳装饰 */
+    .game-main::before, .game-main::after {
+      content: none;
+      position: absolute;
+      top: -14px;
+      width: 32px;
+      height: 24px;
+      background: #fbf6ec;
+      border: 4px solid var(--ink);
+      border-radius: 12px 12px 0 0;
+      z-index: 10;
+    }
+    .game-main::before {
+      left: 24px;
+      transform: rotate(-15deg);
+      border-bottom: none;
+    }
+    .game-main::after {
+      right: 24px;
+      transform: rotate(15deg);
+      border-bottom: none;
+    }
+
+    /* 侧边栏卡片 */
+    .sidebar {
+      position: absolute;
+      left: 1058px;
+      top: 92px;
+      width: 330px;
+      height: 558px;
+      min-width: 0;
+      max-width: none;
+      background: transparent;
+      padding: 0;
+      border-radius: 0;
+      box-shadow: none;
+      border: 0;
+      display: flex;
+      flex-direction: column;
+      z-index: 1;
+    }
+
+    /* 侧边栏猫爪搭边 */
+    .sidebar::before {
+      content: none;
+      position: absolute;
+      top: -18px;
+      right: 20px;
+      font-size: 24px;
+      filter: drop-shadow(0 2px 0px var(--ink));
+    }
+
+    .sidebar h3 {
+      margin: 0 0 16px;
+      font-size: 17px;
+      color: var(--ink);
+      letter-spacing: 2px;
+      font-weight: 800;
+      border-bottom: 4px dashed var(--ink);
+      padding-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    
+    .sidebar h3::before {
+      content: "★";
+      color: #ff6b81;
+      font-size: 14px;
+    }
+
+    /* ============================================================
+       HUD (可爱游戏顶栏)
+       ============================================================ */
+    .hud {
+      font-size: 15px;
+      color: var(--ink-soft);
+      width: 100%;
+      padding: 0 0 12px 0;
+      background: transparent;
+      border-bottom: 4px dotted var(--ink);
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: nowrap;
+    }
+    .hud-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1 1 auto;
+      min-width: 205px;
+    }
+    .hud-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .hud strong {
+      color: var(--ink);
+      font-size: 22px;
+      letter-spacing: 1px;
+      text-shadow: 1px 1px 0px #fff;
+    }
+    .hud .lv-name {
+      display: none; /* 用户反馈粉色关卡名标签遮挡/重叠，由于下拉框已显示关卡名，此处隐藏以保持界面整洁 */
+    }
+
+    /* 温暖日系下拉框 */
+    .lv-select {
+      font-family: var(--font);
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+      padding: 8px 32px 8px 14px;
+      border: 4px solid var(--ink);
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 3px 3px 0px var(--ink);
+      cursor: pointer;
+      max-width: 260px;
+      appearance: none;
+      -webkit-appearance: none;
+      background-image:
+        linear-gradient(45deg, transparent 50%, var(--ink) 50%),
+        linear-gradient(135deg, var(--ink) 50%, transparent 50%);
+      background-position:
+        calc(100% - 16px) 16px,
+        calc(100% - 11px) 16px;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+      transition: all 0.12s ease;
+      width: 170px;
+    }
+    .lv-select:hover {
+      background: #fffdf5;
+      transform: translate(-1px, -1px);
+      box-shadow: 4px 4px 0px var(--ink);
+    }
+    .lv-select:focus { outline: none; border-color: #ff6b81; }
+
+    /* 3D双色步数卡包 */
+    .steps-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 70px;
+      padding: 5px 8px;
+      background: #fff;
+      border: 3px solid var(--ink);
+      border-radius: 12px;
+      box-shadow: 3px 3px 0px var(--ink);
+      line-height: 1.1;
+      position: relative;
+    }
+    .steps-card .steps-label {
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--ink-soft);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .steps-card .steps-value {
+      font-size: 22px;
+      font-weight: 900;
+      color: var(--player);
+      font-variant-numeric: tabular-nums;
+    }
+    .steps-card .steps-best {
+      font-size: 9px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+      letter-spacing: 1px;
+    }
+
+    /* 手柄感操作按钮 */
+    .hud-btns {
+      display: flex;
+      gap: 6px;
+    }
+    .hud-btn {
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--ink);
+      background: #fff;
+      border: 3px solid var(--ink);
+      border-radius: 12px;
+      padding: 7px 10px;
+      cursor: pointer;
+      box-shadow: 3px 3px 0px var(--ink);
+      transition: all 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.2);
+      white-space: nowrap;
+    }
+    .hud-btn:hover {
+      background: #fff4c2;
+      transform: translate(-2px, -2px);
+      box-shadow: 5px 5px 0px var(--ink);
+    }
+    .hud-btn:active {
+      transform: translate(3px, 3px);
+      box-shadow: 0px 0px 0px var(--ink);
+    }
+    .hud-btn .key {
+      display: inline-block;
+      padding: 1px 5px;
+      margin-left: 4px;
+      font-size: 9px;
+      color: var(--ink-soft);
+      border: 2px solid #eecba8;
+      border-radius: 4px;
+      background: #fffdf5;
+    }
+
+    /* 字牌图例小饰边 */
+    .legend {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 10px 0 4px;
+      padding: 10px 12px;
+      background: #fffdf9;
+      border: 3px dashed #e5cbb7;
+      border-radius: 12px;
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .legend-swatch {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid var(--tile-border);
+      border-radius: 5px;
+    }
+    .legend-noun { background: var(--tile-noun-bg); }
+    .legend-verb { background: var(--tile-verb-bg); }
+    .legend-attr { background: var(--tile-attr-bg); }
+
+    /* ============================================================
+       网格与刺绣缝线
+       ============================================================ */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(var(--cols), var(--cell));
+      grid-template-rows: repeat(var(--rows), var(--cell));
+      background: var(--grid-bg);
+      border-radius: 16px;
+      padding: 10px;
+      border: 4px solid var(--ink);
+      box-shadow: 0 6px 0px rgba(124, 90, 67, 0.45);
+      position: relative;
+      gap: 4px;
+      margin: 0 auto;
+    }
+    .cell {
+      background: var(--grid-cell-bg);
+      border: 3px solid rgba(124, 90, 67, 0.12);
+      border-radius: 8px;
+      position: relative;
+    }
+
+    /* ============================================================
+       实体元素 - 呼吸动画与投影
+       ============================================================ */
+    .ent {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 34px;
+      transition: all 0.12s ease;
+      user-select: none;
+      pointer-events: auto;
+      cursor: default;
+      position: relative;
+    }
+    .ent img {
+      width: 82%; height: 82%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    /* 对象类 emoji 摇晃弹性 hover */
+    .tile-obj {
+      font-size: 36px;
+      filter: drop-shadow(3px 3px 0px rgba(124, 90, 67, 0.25));
+      transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    .tile-obj:hover {
+      transform: scale(1.15) translateY(-3px);
+    }
+
+    /* ============================================================
+       3D 质感圆角便利贴字牌
+       ============================================================ */
+    .tile-text {
+      font-size: 24px;
+      font-weight: 800;
+      border: 3px solid var(--ink);
+      border-radius: 10px;
+      box-shadow: 0 4px 0px var(--ink);
+      margin: 2px;
+      color: var(--ink);
+      letter-spacing: 1px;
+      transform: rotate(-1deg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.12s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      background-clip: padding-box;
+    }
+    .tile-text:hover {
+      transform: rotate(0deg) scale(1.1) translateY(-4px);
+      box-shadow: 0 8px 0px var(--ink);
+      z-index: 5;
+    }
+    .tile-noun { background: var(--tile-noun-bg); }
+    .tile-verb { background: var(--tile-verb-bg); transform: rotate(1.5deg); }
+    .tile-verb:hover { transform: rotate(0deg) scale(1.1) translateY(-4px); }
+    .tile-attr { background: var(--tile-attr-bg); transform: rotate(-0.5deg); }
+
+    /* ============================================================
+       状态与可爱的粒子效果
+       ============================================================ */
+    .ent.is-you {
+      color: var(--player);
+      transform: scale(1.05);
+      z-index: 3;
+      animation: youBreath 2s ease-in-out infinite;
+    }
+    
+    /* 软糯猫咪呼吸影子 */
+    .ent.is-you::before {
+      content: "";
+      position: absolute;
+      left: 18%; right: 18%;
+      bottom: 2px;
+      height: 6px;
+      background: radial-gradient(ellipse at center,
+        rgba(124,90,67,0.45) 0%,
+        rgba(124,90,67,0.18) 50%,
+        rgba(0,0,0,0) 75%);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: -1;
+      animation: youShadow 2s ease-in-out infinite;
+    }
+    
+    /* 爱心呼吸环 */
+    .ent.is-you::after {
+      content: "❤";
+      position: absolute;
+      top: -12px;
+      right: -4px;
+      font-size: 12px;
+      color: #ff4a5a;
+      opacity: 0.8;
+      pointer-events: none;
+      animation: heartPop 2s ease-in-out infinite;
+    }
+    
+    @keyframes heartPop {
+      0%, 100% { transform: translateY(0) scale(0.9); opacity: 0.5; }
+      50% { transform: translateY(-4px) scale(1.2); opacity: 1; }
+    }
+    @keyframes youBreath {
+      0%,100% { transform: scale(1.05) translateY(0); }
+      50%     { transform: scale(1.08) translateY(-2px); }
+    }
+    @keyframes youShadow {
+      0%,100% { transform: scaleX(1) scaleY(1); opacity: 0.9; }
+      50%     { transform: scaleX(0.8) scaleY(0.6); opacity: 0.6; }
+    }
+    
+    .ent.is-push:not(.is-you) {
+      animation: pushHint 3s ease-in-out infinite;
+    }
+    @keyframes pushHint {
+      0%, 82%, 100% { transform: rotate(0); }
+      88%           { transform: rotate(-4deg) scale(1.03); }
+      94%           { transform: rotate(4deg) scale(1.03); }
+    }
+    .ent.is-win {
+      animation: winPulse 1.2s ease-in-out infinite;
+      z-index: 2;
+    }
+    @keyframes winPulse {
+      0%,100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(108,188,146,0)); }
+      50%     { transform: scale(1.15); filter: drop-shadow(0 0 10px rgba(108,188,146,0.8)); }
+    }
+    .ent.is-lose {
+      filter: drop-shadow(3px 3px 0px rgba(255,107,129,0.35));
+    }
+    .ent.is-stop {
+      filter: drop-shadow(3px 3px 0px rgba(124,90,67,0.25));
+    }
+
+    /* ============================================================
+       规则栏 - 糖果色便签卡
+       ============================================================ */
+    .rules {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 16px;
+      flex: 1; /* 撑开拉伸侧边栏 */
+      overflow-y: auto;
+    }
+    .rules li {
+      padding: 12px 14px;
+      background: #fffdfa;
+      border: 4px solid var(--ink);
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 800;
+      margin-bottom: 10px;
+      color: var(--ink);
+      line-height: 1.5;
+      box-shadow: 2px 2px 0px rgba(124, 90, 67, 0.15);
+      transition: all 0.12s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .rules li::before {
+      content: "✦";
+      color: #ff6b81;
+      font-size: 11px;
+    }
+    .rules li:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 4px 4px 0px rgba(124, 90, 67, 0.25);
+    }
+    .rules li[data-effect="STOP"]      { border-left: 10px solid #abb4be; background: #fafafa; }
+    .rules li[data-effect="LOSE"]      { border-left: 10px solid var(--warn); background: #fffcfc; }
+    .rules li[data-effect="WIN"]       { border-left: 10px solid var(--ok);   background: #fffdfc; }
+    .rules li[data-effect="PUSH"]      { border-left: 10px solid #fecb7e; background: #fffdfa; }
+    .rules li[data-effect="OPEN"]      { border-left: 10px solid #5fb0e8; background: #fafdff; }
+    .rules li[data-effect="TRANSFORM"] { border-left: 10px solid #c79be3; background: #fffdfd; }
+    .rules li[data-effect="CLEAR"]     { border-left: 10px solid #9e59db; background: #fdfafd; }
+    .rules li.empty {
+      color: #baa291;
+      background: #faf6f0;
+      border-left: 4px solid #ddcdbe;
+      font-style: italic;
+    }
+
+    /* ============================================================
+       提示与下班妙计 - 灵便小跳钮 & 萌盒气泡
+       ============================================================ */
+    .hint-container {
+      position: relative;
+      align-self: flex-start; /* 左下角对准 */
+      margin-top: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      z-index: 20;
+    }
+
+    /* 跳动可爱的下班妙计按钮 */
+    .hint-toggle-btn {
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+      background: #ffecaa; /* 温暖蜜橘麦芽黄 */
+      border: 3px solid var(--ink);
+      border-radius: 20px;
+      padding: 6px 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 2px 2px 0px var(--ink);
+      transition: all 0.1s ease;
+      animation: cuteBounce 2.5s infinite ease-in-out;
+    }
+    .hint-toggle-btn:hover {
+      background: #ffd35c;
+      transform: scale(1.05);
+      animation-play-state: paused; /* 悬浮时停止跳动，方便点击 */
+    }
+    .hint-toggle-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 0px 0px 0px var(--ink);
+    }
+
+    @keyframes cuteBounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+
+    /* 气泡式可爱卡纸 */
+    .hint-bubble {
+      position: absolute;
+      bottom: calc(100% + 12px); /* 悬浮在按钮上方，完美避开占用下方主格栅空间 */
+      left: 0;
+      width: min(440px, 86vw);
+      background: #fffdf3;
+      border: 4px solid var(--ink);
+      border-radius: 16px;
+      padding: 14px 18px;
+      box-shadow: 4px 4px 0px rgba(124, 90, 67, 0.25);
+      animation: popIn 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.25);
+      z-index: 100;
+    }
+    @keyframes popIn {
+      from { transform: scale(0.9) translateY(8px); opacity: 0; }
+      to { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .hint-bubble-arrow {
+      position: absolute;
+      bottom: -16px;
+      left: 24px;
+      width: 0;
+      height: 0;
+      border-style: solid;
+      border-width: 12px 12px 0 12px;
+      border-color: var(--ink) transparent transparent transparent;
+    }
+    .hint-bubble-arrow::after {
+      content: "";
+      position: absolute;
+      bottom: 5px;
+      left: -12px;
+      width: 0;
+      height: 0;
+      border-style: solid;
+      border-width: 12px 12px 0 12px;
+      border-color: #fffdf3 transparent transparent transparent;
+    }
+
+    .hint-bubble-content {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #705b1c;
+      line-height: 1.6;
+      padding-right: 12px;
+    }
+
+    .hint-bubble-close {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      background: transparent;
+      border: none;
+      font-size: 15px;
+      font-weight: 900;
+      color: var(--ink-soft);
+      cursor: pointer;
+      line-height: 1;
+      padding: 0;
+    }
+    .hint-bubble-close:hover {
+      color: #ff4a5a;
+    }
+    
+    .controls {
+      font-size: 13px;
+      color: var(--ink-soft);
+      line-height: 1.8;
+      border-top: 4px dashed rgba(124, 90, 67, 0.25);
+      padding-top: 14px;
+    }
+    .controls .key-row {
+      margin-top: 4px;
+    }
+    .controls .key-row b {
+      display: inline-block;
+      padding: 2px 8px;
+      background: #ffffff;
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--ink);
+      margin: 0 2px;
+      box-shadow: 2px 2px 0px var(--ink);
+    }
+
+    /* ============================================================
+       精致萌态 Overlay - 胜利 / 失败
+       ============================================================ */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(124, 90, 67, 0.45);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      animation: fadeIn 0.25s ease;
+    }
+    @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+    
+    .banner {
+      text-align: center;
+      position: relative;
+      animation: slideIn 0.4s cubic-bezier(.175, .885, .32, 1.275);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    @keyframes slideIn {
+      from { transform: translateY(40px) scale(0.9); opacity: 0; }
+      to   { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .banner .stamp-img {
+      display: block;
+      width: 290px;
+      height: 435px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      filter: drop-shadow(0 16px 0px rgba(124, 90, 67, 0.35));
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .banner .stats {
+      margin: 18px auto 0;
+      padding: 10px 20px;
+      background: #faf0db;
+      border: 4px solid var(--ink);
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: 1px;
+      display: inline-block;
+      box-shadow: 4px 4px 0px var(--ink);
+    }
+    .banner .stats .v {
+      font-weight: 900;
+      font-size: 18px;
+      color: var(--player);
+      margin: 0 4px;
+    }
+    .banner .stats .new-best {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 2px 8px;
+      background: #ffecaa;
+      border: 3px solid var(--ink);
+      border-radius: 20px;
+      font-size: 11px;
+      color: var(--ink);
+      letter-spacing: 1px;
+      font-weight: 800;
+      animation: newBestPulse 1s ease-in-out infinite;
+    }
+    @keyframes newBestPulse {
+      0%,100% { transform: scale(1); }
+      50%     { transform: scale(1.08); }
+    }
+    .banner .hint-row {
+      margin-top: 18px;
+      font-size: 13px;
+      color: #fffdf9;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-shadow: 2px 2px 0px var(--ink);
+    }
+    .banner .hint-row b {
+      display: inline-block;
+      padding: 3px 10px;
+      background: #faf0db;
+      border: 3px solid var(--ink);
+      border-radius: 6px;
+      font-size: 11px;
+      color: var(--ink);
+      margin: 0 4px;
+      box-shadow: 2px 2px 0px var(--ink);
+    }
+
+    /* ============================================================
+       规则指引弹窗 - 精致奶油主题纸张
+       ============================================================ */
+    .help-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(124, 90, 67, 0.48);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 110;
+      animation: fadeIn 0.25s ease;
+    }
+    .help-card {
+      background: #fdf8ef;
+      width: min(550px, 92vw);
+      max-height: 88vh;
+      overflow-y: auto;
+      padding: 38px 28px 24px;
+      border-radius: 24px;
+      border: 4px solid var(--ink);
+      box-shadow: 0 16px 0px #eecba8;
+      position: relative;
+      font-family: var(--font);
+      animation: slideIn 0.35s cubic-bezier(.175, .885, .32, 1.2);
+    }
+    
+    /* 萌喵探头 */
+    .help-card::before {
+      content: "🐱";
+      position: absolute;
+      top: -24px;
+      left: calc(50% - 20px);
+      font-size: 42px;
+      filter: drop-shadow(0 3px 0px var(--ink));
+      animation: catSway 3s ease-in-out infinite;
+    }
+
+    @keyframes catSway {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-4px) rotate(3deg); }
+    }
+    
+    .help-card h2 {
+      margin: 10px 0 20px;
+      text-align: center;
+      font-size: 26px;
+      font-weight: 900;
+      letter-spacing: 4px;
+      color: var(--ink);
+      text-shadow: 2px 2px 0px #fffdf5, 4px 4px 0px rgba(124, 90, 67, 0.15);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    .help-card h2::before,
+    .help-card h2::after {
+      content: "★";
+      color: #ff6b81;
+      font-size: 15px;
+    }
+    .help-card .help-intro {
+      font-size: 14px;
+      font-weight: 805;
+      color: var(--ink);
+      margin: 0 0 20px;
+      line-height: 1.8;
+      background: #faf0db;
+      padding: 12px 18px;
+      border-radius: 16px;
+      border: 3px solid var(--ink);
+      box-shadow: inset 0 -3px 0 rgba(124, 90, 67, 0.1);
+      position: relative;
+    }
+    .help-card ul {
+      list-style: none; /* 使用可爱星号 */
+      padding-left: 0;
+      margin: 0 0 24px;
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.85;
+    }
+    .help-card ul li {
+      margin-bottom: 12px;
+      position: relative;
+      padding-left: 20px;
+      font-weight: 800;
+    }
+    .help-card ul li::before {
+      content: "★";
+      color: #ff6b81;
+      position: absolute;
+      left: 0;
+      top: 1px;
+      font-size: 11px;
+    }
+    .help-card ul li b {
+      color: var(--player);
+      font-weight: 900;
+    }
+    /* 迷你字牌还原 */
+    .help-card .word-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 28px;
+      padding: 0 5px;
+      margin: 0 3px;
+      font-weight: 900;
+      font-size: 13px;
+      font-family: var(--font);
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+      color: var(--ink);
+      vertical-align: middle;
+      box-shadow: 0 3px 0px var(--ink);
+      background-clip: padding-box;
+      transform: rotate(-1.5deg);
+    }
+    .help-card .word-chip:nth-child(even) {
+      transform: rotate(2deg);
+    }
+    .help-card .word-chip.noun { background: var(--tile-noun-bg); }
+    .help-card .word-chip.verb { background: var(--tile-verb-bg); }
+    .help-card .word-chip.attr { background: var(--tile-attr-bg); }
+    
+    .help-card .help-actions {
+      text-align: center;
+      margin-top: 18px;
+    }
+    .help-card .help-start {
+      font-family: var(--font);
+      font-size: 16px;
+      font-weight: 900;
+      padding: 10px 40px;
+      background: #ffecaa;
+      color: var(--ink);
+      border: 3.5px solid var(--ink);
+      border-radius: 14px;
+      cursor: pointer;
+      letter-spacing: 6px;
+      box-shadow: 0 5px 0px var(--ink);
+      transition: all 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      outline: none;
+    }
+    .help-card .help-start:hover {
+      background: #ffd35c;
+      transform: translateY(-2px);
+      box-shadow: 0 7px 0px var(--ink);
+    }
+    .help-card .help-start:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0px var(--ink);
+    }
+    .help-card .help-close {
+      position: absolute;
+      top: 16px; right: 16px;
+      width: 34px; height: 34px;
+      background: var(--tile-verb-bg);
+      border: 3.5px solid var(--ink);
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 18px;
+      font-weight: 950;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 0px var(--ink);
+      transition: all 0.1s ease;
+      outline: none;
+    }
+    .help-card .help-close:hover {
+      background: #ff4a5a;
+      color: #fff;
+      transform: translateY(-2px) scale(1.1);
+      box-shadow: 0 4px 0px var(--ink);
+    }
+    .help-card .help-close:active {
+      transform: translateY(2px) scale(0.95);
+      box-shadow: 0 1px 0px var(--ink);
+    }
+
+    /* ============================================================
+       测试控制面板 - 暖黄色泥陶框
+       ============================================================ */
+    .test-panel {
+      max-width: 1280px;
+      margin: 20px auto 4px;
+      padding: 0 20px;
+    }
+    .test-panel-inner {
+      background: #faf0db;
+      padding: 12px 18px;
+      border-radius: 16px;
+      border: 4px solid var(--ink);
+      box-shadow: var(--shadow);
+      font-size: 13px;
+      color: var(--ink-soft);
+      font-weight: 800;
+    }
+    .test-panel button {
+      padding: 6px 14px;
+      margin-right: 8px;
+      background: #87ceda;
+      color: var(--ink);
+      border: 3px solid var(--ink);
+      border-radius: 10px;
+      cursor: pointer;
+      font-weight: 800;
+      font-size: 12px;
+      font-family: var(--font);
+      box-shadow: 2px 2px 0px var(--ink);
+    }
+    .test-panel button:hover {
+      background: #5dc3d4;
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 3px 0px var(--ink);
+    }
+    .test-panel .label {
+      color: var(--ink);
+      font-weight: 800;
+      margin-right: 12px;
+    }
+
+    /* ============================================================
+       右上角 BGM 开关按钮
+       ============================================================ */
+    #bgm-toggle {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 9999;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 3px solid var(--ink);
+      background: #faf0db;
+      color: var(--ink);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      box-shadow: 0 4px 0px var(--ink);
+      transition: all 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      font-family: var(--font);
+      outline: none;
+    }
+    #bgm-toggle:hover {
+      background: #fffdf9;
+      transform: translateY(-2px);
+      box-shadow: 0 6px 0px var(--ink);
+    }
+    #bgm-toggle:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0px var(--ink);
+    }
+    #bgm-toggle.muted {
+      background: #fcccd0; /* 配合系统动词/粉色警示色 */
+      color: var(--ink);
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body>
+  <audio id="bgm-audio" src="./asset/video/bgm.mp3" loop preload="auto"></audio>
+  <button id="bgm-toggle" type="button" title="音乐开关" aria-label="音乐开关">🔊</button>
+  <div id="app"></div>
+  <script>
+// ================================================================
+// assets.js - 资源映射表
+// 用户后期给真实 icon 后，只改这里的 icon 字段，不改其他代码
+// ================================================================
+window.ASSETS = {
+  // ===== 对象类 =====
+  "人":   { glyph: "🧑‍💼", icon: "./asset/images/person.png",   color: "#e74c3c", desc: "打工人（你）" },
+  "门":   { glyph: "🚪",     icon: "./asset/images/door.png",     color: "#7f8c8d", desc: "门禁/闸机" },
+  "卡":   { glyph: "🪪",     icon: "./asset/images/card.png",     color: "#3498db", desc: "工牌" },
+  "梯":   { glyph: "🛗",     icon: "./asset/images/elevator.png", color: "#27ae60", desc: "电梯" },
+  "墙":   { glyph: "🧱",     icon: "./asset/images/wall.png",     color: "#95a5a6", desc: "隔断" },
+  "会":   { glyph: "📅",     icon: "./asset/images/meeting.png",  color: "#9b59b6", desc: "会议" },
+  "管":   { glyph: "👔",     icon: "./asset/images/manager.png",  color: "#c0392b", desc: "主管" },
+  "红":   { glyph: "🔴",     icon: "./asset/images/red.png",      color: "#e74c3c", desc: "红点消息" },
+  "单":   { glyph: "📋",     icon: "./asset/images/ticket.png",   color: "#f39c12", desc: "需求单" },
+  "咖":   { glyph: "☕",     icon: "./asset/images/coffee.png",   color: "#8e44ad", desc: "咖啡" },
+  "章":   { glyph: "🔖",     icon: "./asset/images/stamp.png",    color: "#d35400", desc: "审批章" },
+  "钟":   { glyph: "🕐",     icon: "./asset/images/clock.png",    color: "#2c3e50", desc: "打卡钟" },
+  "板":   { glyph: "📌",     icon: "./asset/images/board.png",    color: "#16a085", desc: "公告牌" },
+  "灯":   { glyph: "💡",     icon: "./asset/images/light.png",    color: "#f1c40f", desc: "加班灯" },
+
+  // ===== 字牌类（名词） =====
+  "TEXT_人": { glyph: "人", style: "tile-text-noun" },
+  "TEXT_门": { glyph: "门", style: "tile-text-noun" },
+  "TEXT_卡": { glyph: "卡", style: "tile-text-noun" },
+  "TEXT_梯": { glyph: "梯", style: "tile-text-noun" },
+  "TEXT_墙": { glyph: "墙", style: "tile-text-noun" },
+  "TEXT_会": { glyph: "会", style: "tile-text-noun" },
+  "TEXT_管": { glyph: "管", style: "tile-text-noun" },
+  "TEXT_红": { glyph: "红", style: "tile-text-noun" },
+  "TEXT_单": { glyph: "单", style: "tile-text-noun" },
+  "TEXT_咖": { glyph: "咖", style: "tile-text-noun" },
+  "TEXT_章": { glyph: "章", style: "tile-text-noun" },
+  "TEXT_钟": { glyph: "钟", style: "tile-text-noun" },
+  "TEXT_板": { glyph: "板", style: "tile-text-noun" },
+  "TEXT_灯": { glyph: "灯", style: "tile-text-noun" },
+
+  // ===== 字牌类（连接词） =====
+  "TEXT_可": { glyph: "可", style: "tile-text-verb" },
+  "TEXT_禁": { glyph: "禁", style: "tile-text-verb" },
+  "TEXT_为": { glyph: "为", style: "tile-text-verb" },
+  "TEXT_开": { glyph: "开", style: "tile-text-verb" },
+  "TEXT_化": { glyph: "化", style: "tile-text-verb" },
+  "TEXT_克": { glyph: "克", style: "tile-text-verb" },
+
+  // ===== 字牌类（属性） =====
+  "TEXT_推": { glyph: "推", style: "tile-text-attr" },
+  "TEXT_行": { glyph: "行", style: "tile-text-attr" },
+  "TEXT_归": { glyph: "归", style: "tile-text-attr" },
+  "TEXT_陷": { glyph: "陷", style: "tile-text-attr" },
+};
+
+window.WORD_TABLE = {
+  nouns: ["人","门","卡","梯","墙","会","管","红","单","咖","章","钟","板","灯"],
+  verbs: ["可","禁","为","开","化","克"],
+  attrs: ["推","行","归","陷"],
+};
+
+// ================================================================
+// engine.js - 网格游戏引擎
+// 负责：加载关卡 / 维护实体 / 玩家移动 / 推动 / 撤销栈 / 胜负判定
+// 对外接口：window.Game.engine
+// ================================================================
+(function () {
+  const MAX_HISTORY = 200;
+
+  const state = {
+    level: null,
+    width: 0,
+    height: 0,
+    entities: [],   // [{id, type, category, x, y, props:Set}]
+    history: [],    // 撤销快照栈（每项: { snap, steps }）
+    win: false,
+    lose: false,
+    steps: 0,
+  };
+
+  let nextId = 0;
+  function genId() { return "e_" + (nextId++); }
+
+  const DIRS = {
+    up:    [0, -1],
+    down:  [0,  1],
+    left:  [-1, 0],
+    right: [ 1, 0],
+  };
+
+  // ---------- 快照 / 恢复 ----------
+  function snapshot() {
+    return JSON.stringify({
+      entities: state.entities.map(e => ({
+        id: e.id,
+        type: e.type,
+        category: e.category,
+        x: e.x,
+        y: e.y,
+        props: [...e.props],
+      })),
+      win: state.win,
+      lose: state.lose,
+      steps: state.steps,
+    });
+  }
+
+  function restore(snap) {
+    const d = JSON.parse(snap);
+    state.entities = d.entities.map(e => ({
+      id: e.id,
+      type: e.type,
+      category: e.category,
+      x: e.x,
+      y: e.y,
+      props: new Set(e.props),
+    }));
+    state.win = d.win;
+    state.lose = d.lose;
+    if (typeof d.steps === "number") state.steps = d.steps;
+  }
+
+  function pushHistory() {
+    state.history.push(snapshot());
+    if (state.history.length > MAX_HISTORY) {
+      state.history.shift(); // 移除最旧
+    }
+  }
+
+  // ---------- 查询工具 ----------
+  function entitiesAt(x, y) {
+    const out = [];
+    for (const e of state.entities) {
+      if (e.x === x && e.y === y) out.push(e);
+    }
+    return out;
+  }
+
+  function inBounds(x, y) {
+    return x >= 0 && y >= 0 && x < state.width && y < state.height;
+  }
+
+  function findPlayer() {
+    return state.entities.find(e => e.props.has("YOU"));
+  }
+
+  // ---------- 规则重算辅助 ----------
+  function recomputeRules() {
+    if (window.Game && Game.rules && Game.rules.parse && Game.rules.apply) {
+      const rs = Game.rules.parse(state.entities);
+      Game.rules.apply(rs, state.entities);
+    }
+  }
+
+  function fireAfterStep() {
+    if (window.Game && Game.engine && typeof Game.engine.onAfterStep === "function") {
+      Game.engine.onAfterStep();
+    }
+  }
+
+  // ---------- 推动 ----------
+  // 尝试把 entity 推向 (dx,dy)；递归推动后续阻挡物。
+  // pushedSet 防止循环引用（同一帧同一实体不重复处理）。
+  function tryPush(entity, dx, dy, pushedSet) {
+    if (pushedSet.has(entity.id)) return true;
+    pushedSet.add(entity.id);
+
+    const nx = entity.x + dx;
+    const ny = entity.y + dy;
+    if (!inBounds(nx, ny)) return false;
+
+    const blockers = entitiesAt(nx, ny);
+    for (const b of blockers) {
+      if (b.id === entity.id) continue;
+      // 字牌兜底：rules 还没就绪时也允许推字牌
+      const canBePushed = b.props.has("PUSH") || b.category === "text";
+      if (canBePushed) {
+        if (!tryPush(b, dx, dy, pushedSet)) return false;
+      } else if (b.props.has("STOP")) {
+        // 但若同时具备 PASSABLE，则允许穿过
+        if (!b.props.has("PASSABLE")) return false;
+      }
+      // 其他无属性的对象不阻挡（视为可踩过）
+    }
+
+    entity.x = nx;
+    entity.y = ny;
+    return true;
+  }
+
+  // ---------- 胜负判定 ----------
+  function checkWinLose(player) {
+    const here = entitiesAt(player.x, player.y);
+    for (const e of here) {
+      if (e.id === player.id) continue;
+      if (e.props.has("WIN")) state.win = true;
+      if (e.props.has("LOSE")) state.lose = true;
+    }
+  }
+
+  // ---------- 核心 API ----------
+  function init(levelData) {
+    state.level = levelData;
+    state.width = levelData.width;
+    state.height = levelData.height;
+    state.entities = levelData.entities.map(e => ({
+      id: genId(),
+      type: e.type,
+      category: (typeof e.type === "string" && e.type.startsWith("TEXT_")) ? "text" : "object",
+      x: e.x,
+      y: e.y,
+      props: new Set(),
+    }));
+    state.history = [];
+    state.win = false;
+    state.lose = false;
+    state.steps = 0;
+
+    recomputeRules();
+    fireAfterStep();
+  }
+
+  function movePlayer(dir) {
+    if (state.win || state.lose) return;
+    const player = findPlayer();
+    if (!player) return;
+
+    const delta = DIRS[dir];
+    if (!delta) return;
+    const [dx, dy] = delta;
+    if (dx === 0 && dy === 0) return;
+
+    // 先 snapshot，便于失败时回滚 / 成功时支持 undo
+    pushHistory();
+
+    const nx = player.x + dx;
+    const ny = player.y + dy;
+    if (!inBounds(nx, ny)) {
+      // 撞墙不算一步
+      state.history.pop();
+      return;
+    }
+
+    const blockers = entitiesAt(nx, ny);
+    let canMove = true;
+    for (const b of blockers) {
+      if (b.id === player.id) continue;
+      const canBePushed = b.props.has("PUSH") || b.category === "text";
+      if (canBePushed) {
+        const ok = tryPush(b, dx, dy, new Set());
+        if (!ok) { canMove = false; break; }
+      } else if (b.props.has("STOP")) {
+        if (!b.props.has("PASSABLE")) { canMove = false; break; }
+      }
+      // 其他实体让玩家踩过
+    }
+
+    if (!canMove) {
+      state.history.pop();
+      return;
+    }
+
+    player.x = nx;
+    player.y = ny;
+    state.steps += 1;
+
+    // 移动完成后重算规则（字牌移动可能改变规则集）
+    recomputeRules();
+
+    // 重算规则后玩家引用可能仍有效（同一对象），但保险起见再次定位
+    const playerAfter = findPlayer() || player;
+    checkWinLose(playerAfter);
+
+    fireAfterStep();
+  }
+
+  function reset() {
+    if (state.level) init(state.level);
+  }
+
+  function undo() {
+    if (state.history.length === 0) return;
+    restore(state.history.pop());
+    // 撤销后重算规则（防止 props 与位置失同步）
+    recomputeRules();
+    fireAfterStep();
+  }
+
+  function getState() {
+    return {
+      width: state.width,
+      height: state.height,
+      entities: state.entities,
+      win: state.win,
+      lose: state.lose,
+      levelId: state.level && state.level.id,
+      steps: state.steps,
+    };
+  }
+
+  // ---------- 暴露 ----------
+  window.Game = window.Game || {};
+  window.Game.engine = {
+    init: init,
+    movePlayer: movePlayer,
+    reset: reset,
+    undo: undo,
+    getState: getState,
+    onAfterStep: null,
+  };
+})();
+
+// ================================================================
+// ================================================================
+// rules.js - 规则解析与应用
+// 负责扫描 entities 找出三连规则，并将规则效果写入实体的 props。
+// 暴露 window.Game.rules = { parse, apply, describe }
+// ================================================================
+(function () {
+  const NOUNS = window.WORD_TABLE.nouns;
+  const VERBS = window.WORD_TABLE.verbs;
+  const ATTRS = window.WORD_TABLE.attrs;
+
+  function stripText(type) {
+    return type && type.startsWith("TEXT_") ? type.slice(5) : null;
+  }
+  function wordOf(entity) {
+    return entity.category === "text" ? stripText(entity.type) : null;
+  }
+  function isNoun(w) { return NOUNS.includes(w); }
+  function isVerb(w) { return VERBS.includes(w); }
+  function isAttr(w) { return ATTRS.includes(w); }
+
+  // verb + target → 效果（含 payload）
+  function resolveEffect(verb, target) {
+    if (verb === "可" && target === "推") return { effect: "PUSH" };
+    if (verb === "禁" && target === "行") return { effect: "STOP" };
+    if (verb === "为" && target === "归") return { effect: "WIN" };
+    if (verb === "为" && target === "陷") return { effect: "LOSE" };
+    if (verb === "开" && isNoun(target))  return { effect: "OPEN", payload: target };
+    if (verb === "化" && isNoun(target))  return { effect: "TRANSFORM", payload: target };
+    if (verb === "克" && isNoun(target))  return { effect: "CLEAR", payload: target };
+    return null;
+  }
+
+  // ----------------------------------------------------------------
+  // parse: 扫描实体，找出所有横向/纵向三连规则
+  // ----------------------------------------------------------------
+  function parse(entities) {
+    // 建坐标查表
+    const grid = new Map();
+    for (const e of entities) {
+      const k = e.x + "," + e.y;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(e);
+    }
+    function textAt(x, y) {
+      const arr = grid.get(x + "," + y) || [];
+      for (const e of arr) {
+        if (e.category === "text") return wordOf(e);
+      }
+      return null;
+    }
+
+    const rules = [];
+    for (const e of entities) {
+      if (e.category !== "text") continue;
+      const w0 = wordOf(e);
+      if (!w0 || !isNoun(w0)) continue;
+
+      // 横向 (x,y)+(x+1,y)+(x+2,y)
+      const w1 = textAt(e.x + 1, e.y);
+      const w2 = textAt(e.x + 2, e.y);
+      if (w1 && w2 && isVerb(w1) && (isAttr(w2) || isNoun(w2))) {
+        const eff = resolveEffect(w1, w2);
+        if (eff) rules.push({ subject: w0, verb: w1, target: w2, ...eff, dir: "H" });
+      }
+
+      // 纵向 (x,y)+(x,y+1)+(x,y+2)
+      const v1 = textAt(e.x, e.y + 1);
+      const v2 = textAt(e.x, e.y + 2);
+      if (v1 && v2 && isVerb(v1) && (isAttr(v2) || isNoun(v2))) {
+        const eff = resolveEffect(v1, v2);
+        if (eff) rules.push({ subject: w0, verb: v1, target: v2, ...eff, dir: "V" });
+      }
+    }
+
+    // 去重：同 subject|verb|target 只保留一条
+    const seen = new Set();
+    return rules.filter(r => {
+      const k = r.subject + "|" + r.verb + "|" + r.target;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // apply: 将规则应用到实体 props（原地修改），处理 TRANSFORM/CLEAR
+  // ----------------------------------------------------------------
+  // 默认可推的"物品"对象（玩家随身物：钥匙/工具类）
+  const ITEM_TYPES = ["卡", "章", "咖"];
+
+  function apply(rules, entities) {
+    // 1. 清空所有 props（每帧重算）
+    for (const e of entities) {
+      e.props.clear();
+      // 字牌默认 PUSH（玩家总能推字牌）
+      if (e.category === "text") e.props.add("PUSH");
+      // 物品默认 PUSH（玩家可以推着走）
+      if (e.category === "object" && ITEM_TYPES.includes(e.type)) e.props.add("PUSH");
+    }
+    // 2. 默认：「人」是 YOU
+    for (const e of entities) {
+      if (e.type === "人") e.props.add("YOU");
+    }
+
+    // 3. 收集 TRANSFORM / CLEAR，立即处理 PUSH/STOP/WIN/LOSE/OPEN-key
+    const toTransform = []; // {from, to}
+    const toClear = [];     // {subject, target}
+    for (const r of rules) {
+      if (r.effect === "PUSH") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("PUSH");
+      } else if (r.effect === "STOP") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("STOP");
+      } else if (r.effect === "WIN") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("WIN");
+      } else if (r.effect === "LOSE") {
+        for (const e of entities) if (e.type === r.subject) e.props.add("LOSE");
+      } else if (r.effect === "OPEN") {
+        // 主体携带 KEY_FOR_Y 标记
+        for (const e of entities) if (e.type === r.subject) e.props.add("KEY_FOR_" + r.target);
+      } else if (r.effect === "TRANSFORM") {
+        toTransform.push({ from: r.subject, to: r.target });
+      } else if (r.effect === "CLEAR") {
+        toClear.push({ subject: r.subject, target: r.target });
+      }
+    }
+
+    // 4. TRANSFORM：所有 from 类型的对象实体 → to
+    //    简化：直接替换 type；ASSETS 中应有 to 的渲染信息
+    for (const t of toTransform) {
+      for (const e of entities) {
+        if (e.type === t.from && e.category === "object") {
+          e.type = t.to;
+        }
+      }
+    }
+
+    // 5. CLEAR：subject 与 target 相邻（含同格）时双方消除
+    const toDelete = new Set();
+    for (const c of toClear) {
+      const subs = entities.filter(e => e.type === c.subject && e.category === "object");
+      const tars = entities.filter(e => e.type === c.target && e.category === "object");
+      const adjacent = [[1,0],[-1,0],[0,1],[0,-1],[0,0]];
+      for (const s of subs) {
+        for (const [dx, dy] of adjacent) {
+          for (const t of tars) {
+            if (t.x === s.x + dx && t.y === s.y + dy) {
+              toDelete.add(t.id);
+              toDelete.add(s.id);
+            }
+          }
+        }
+      }
+    }
+    if (toDelete.size > 0) {
+      for (let i = entities.length - 1; i >= 0; i--) {
+        if (toDelete.has(entities[i].id)) entities.splice(i, 1);
+      }
+    }
+
+    // 6. OPEN：subject 类型的对象与 target 类型的对象**相邻或同格**时，让该 target PASSABLE
+    //    （像携带钥匙到门前）
+    const adjacentOffsets = [[1,0],[-1,0],[0,1],[0,-1],[0,0]];
+    for (const r of rules) {
+      if (r.effect !== "OPEN") continue;
+      const subs = entities.filter(x => x.type === r.subject && x.category === "object");
+      const targets = entities.filter(x => x.type === r.target && x.category === "object");
+      for (const s of subs) {
+        for (const [dx, dy] of adjacentOffsets) {
+          const nx = s.x + dx, ny = s.y + dy;
+          for (const t of targets) {
+            if (t.x === nx && t.y === ny) t.props.add("PASSABLE");
+          }
+        }
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // describe: 生成可读文案
+  // ----------------------------------------------------------------
+  function describe(rule) {
+    const ASSETS = window.ASSETS || {};
+    const subDesc = (ASSETS[rule.subject] && ASSETS[rule.subject].desc) || rule.subject;
+    const tarDesc = (ASSETS[rule.target] && ASSETS[rule.target].desc) || rule.target;
+    const phrases = {
+      PUSH:      `${subDesc}可被推动`,
+      STOP:      `${subDesc}阻挡通行`,
+      WIN:       `${subDesc}是下班出口`,
+      LOSE:      `碰到${subDesc}会被加班`,
+      OPEN:      `${subDesc}可打开${tarDesc}`,
+      TRANSFORM: `${subDesc}会变成${tarDesc}`,
+      CLEAR:     `${subDesc}能消除${tarDesc}`,
+    };
+    return `${rule.subject} ${rule.verb} ${rule.target} —— ${phrases[rule.effect] || ""}`;
+  }
+
+  window.Game = window.Game || {};
+  window.Game.rules = { parse, apply, describe };
+})();
+
+// ================================================================
+// levels.js v6 —— 20 关《准点下班》关卡数据（与 _build/levels.js 同步）
+// ================================================================
+(function () {
+  const list = [];
+
+  function get(id) { return list.find((lv) => lv.id === id); }
+
+  function validate(lv) {
+    const errors = [];
+    if (!lv) return { ok: false, errors: ["lv 是 null"] };
+    if (typeof lv.id !== "string") errors.push("缺 id");
+    if (typeof lv.name !== "string") errors.push("缺 name");
+    if (typeof lv.hint !== "string") errors.push("缺 hint");
+    if (typeof lv.width !== "number") errors.push("缺 width");
+    if (typeof lv.height !== "number") errors.push("缺 height");
+    if (!Array.isArray(lv.entities)) { errors.push("缺 entities"); return { ok: false, errors }; }
+    const players = lv.entities.filter((e) => e.type === "人");
+    if (players.length !== 1) errors.push("玩家数 != 1");
+    const ASSETS = window.ASSETS || {};
+    const valid = Object.keys(ASSETS);
+    const occupied = {};
+    for (let i = 0; i < lv.entities.length; i++) {
+      const e = lv.entities[i];
+      if (valid.length > 0 && !valid.includes(e.type)) errors.push(`[${i}] type "${e.type}" 不在 ASSETS`);
+      if (e.x < 0 || e.y < 0 || e.x >= lv.width || e.y >= lv.height) errors.push(`[${i}] ${e.type} 越界 (${e.x},${e.y})`);
+      const k = e.x + "," + e.y;
+      if (occupied[k]) errors.push(`重叠: ${e.type} 与 ${occupied[k]} 都在 (${e.x},${e.y})`);
+      else occupied[k] = e.type;
+    }
+    return { ok: errors.length === 0, errors };
+  }
+
+  function fullColumn(type, x, height) {
+    return Array.from({length: height}, (_, y) => ({ type, x, y }));
+  }
+  function columnExcept(type, x, height, skipY) {
+    const skip = new Set(skipY);
+    const arr = [];
+    for (let y = 0; y < height; y++) if (!skip.has(y)) arr.push({ type, x, y });
+    return arr;
+  }
+
+  // ================================================================
+  // 01 迟到的闸机：把工牌带到门旁（卡开门预拼）
+  // ================================================================
+  list.push({
+    id: "01",
+    name: "迟到的闸机",
+    hint: "「卡 开 门」已写好——把工牌带到门旁，门就开。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 5, y: 0 }, { type: "TEXT_禁", x: 6, y: 0 }, { type: "TEXT_行", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      // 预拼「卡 开 门」（顶行 y=1）
+      { type: "TEXT_卡", x: 5, y: 1 }, { type: "TEXT_开", x: 6, y: 1 }, { type: "TEXT_门", x: 7, y: 1 },
+      { type: "人", x: 0, y: 3 },
+      { type: "卡", x: 1, y: 3 },
+      ...fullColumn("门", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 02 公告栏不是装饰：墙已可推；自己拼「梯为归」
+  // ================================================================
+  list.push({
+    id: "02",
+    name: "公告栏不是装饰",
+    hint: "墙已经可推。但走到电梯没反应——拼「梯 为 归」让电梯成为出口。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_墙", x: 5, y: 0 }, { type: "TEXT_可", x: 6, y: 0 }, { type: "TEXT_推", x: 7, y: 0 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("墙", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+      // 散落「梯 为 归」
+      { type: "TEXT_梯", x: 1, y: 2 },
+      { type: "TEXT_为", x: 2, y: 4 },
+      { type: "TEXT_归", x: 3, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // 03 隔断也能搬：拼「墙 可 推」
+  // 墙(1,2) 可(2,2) 已就位；推(3,3)，玩家从下方推上去到(3,2)形成 (1,2)(2,2)? 不行——
+  // 改成纵向：墙(2,1) 可(2,2)，推(3,3)→玩家把推从(3,3)推到(2,3)，纵向(2,1)(2,2)(2,3)成立
+  // ================================================================
+  list.push({
+    id: "03",
+    name: "隔断也能搬",
+    hint: "墙 可 _ 已经摆好，把「推」推到对的位置。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_墙", x: 5, y: 0 }, { type: "TEXT_禁", x: 6, y: 0 }, { type: "TEXT_行", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      ...fullColumn("墙", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+      // 纵向三连待补：墙(2,1) 可(2,2) ?(2,3)
+      { type: "TEXT_墙", x: 2, y: 1 },
+      { type: "TEXT_可", x: 2, y: 2 },
+      { type: "TEXT_推", x: 3, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 04 第一份审批：章开门预拼
+  // ================================================================
+  list.push({
+    id: "04",
+    name: "第一份审批",
+    hint: "「章 开 门」已写好——把审批章送到门旁。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 5, y: 0 }, { type: "TEXT_禁", x: 6, y: 0 }, { type: "TEXT_行", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      // 预拼「章 开 门」
+      { type: "TEXT_章", x: 5, y: 1 }, { type: "TEXT_开", x: 6, y: 1 }, { type: "TEXT_门", x: 7, y: 1 },
+      { type: "人", x: 0, y: 3 },
+      { type: "章", x: 1, y: 3 },
+      ...fullColumn("门", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 05 只有一个「可」：「人 可 推」纵向，把"墙"字牌挪过来顶替"人"
+  // ================================================================
+  list.push({
+    id: "05",
+    name: "只有一个「可」",
+    hint: "「人 可 推」是纵向的。把右边的「墙」字牌挪过去，挤掉「人」组成「墙 可 推」。",
+    width: 9, height: 7,
+    entities: [
+      // 预拼「墙 禁 行」「梯 为 归」
+      { type: "TEXT_墙", x: 5, y: 0 }, { type: "TEXT_禁", x: 6, y: 0 }, { type: "TEXT_行", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      // 初始「人 可 推」纵向 col 1
+      { type: "TEXT_人", x: 1, y: 1 }, { type: "TEXT_可", x: 1, y: 2 }, { type: "TEXT_推", x: 1, y: 3 },
+      // 待挪位的「墙」字牌
+      { type: "TEXT_墙", x: 2, y: 1 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("墙", 4, 7),
+      { type: "梯", x: 8, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // 06 下班还是搬墙：拆「会 为 陷」抢「为」
+  // ================================================================
+  list.push({
+    id: "06",
+    name: "下班还是搬墙",
+    hint: "「为」只一个。拆「会 为 陷」，把「为」给电梯。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      // 玩家侧待拆「会 为 陷」
+      { type: "TEXT_会", x: 1, y: 2 }, { type: "TEXT_为", x: 2, y: 2 }, { type: "TEXT_陷", x: 3, y: 2 },
+      // 玩家侧已就位「梯 _ 归」
+      { type: "TEXT_梯", x: 1, y: 6 }, { type: "TEXT_归", x: 3, y: 6 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("会", 4, 7),
+      { type: "梯", x: 8, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // 07 门禁借用：两扇门，一张工牌——卡贴第一扇过完，再贴第二扇
+  // ================================================================
+  list.push({
+    id: "07",
+    name: "门禁借用",
+    hint: "两扇门，一张工牌。卡贴着哪扇，那扇才开。",
+    width: 12, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 8, y: 0 }, { type: "TEXT_禁", x: 9, y: 0 }, { type: "TEXT_行", x: 10, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      // 预拼「卡 开 门」
+      { type: "TEXT_卡", x: 9, y: 6 }, { type: "TEXT_开", x: 10, y: 6 }, { type: "TEXT_门", x: 11, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      { type: "卡", x: 1, y: 3 },
+      ...fullColumn("门", 4, 7),
+      ...columnExcept("门", 7, 7, [6]),
+      { type: "梯", x: 11, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 08 三块制度牌：墙列(x=4) + 门列(x=7)
+  // ================================================================
+  list.push({
+    id: "08",
+    name: "三块制度牌",
+    hint: "墙能推，门要工牌。两道关，到电梯。",
+    width: 12, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_墙", x: 5, y: 0 }, { type: "TEXT_可", x: 6, y: 0 }, { type: "TEXT_推", x: 7, y: 0 },
+      { type: "TEXT_卡", x: 9, y: 6 }, { type: "TEXT_开", x: 10, y: 6 }, { type: "TEXT_门", x: 11, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      { type: "卡", x: 1, y: 3 },
+      ...fullColumn("墙", 4, 7),
+      ...columnExcept("门", 7, 7, [3]),
+      { type: "梯", x: 11, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 09 会议是陷阱：拆「会 为 陷」+「梯 为 归」预拼
+  // ================================================================
+  list.push({
+    id: "09",
+    name: "会议是陷阱",
+    hint: "踩会议就加班。拆「会 为 陷」让会议安全。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_会", x: 1, y: 2 }, { type: "TEXT_为", x: 2, y: 2 }, { type: "TEXT_陷", x: 3, y: 2 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("会", 4, 7),
+      { type: "梯", x: 8, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // 10 咖啡救命：「咖 克 会」预拼
+  // ================================================================
+  list.push({
+    id: "10",
+    name: "咖啡救命",
+    hint: "「咖 克 会」已写好——把咖啡送到会议旁，会议消失。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_咖", x: 5, y: 0 }, { type: "TEXT_克", x: 6, y: 0 }, { type: "TEXT_会", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      { type: "咖", x: 1, y: 3 },
+      ...fullColumn("会", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 11 需求变更：拆「单 化 墙」（注：墙 禁 行 直接预拼，不靠 单→墙 间接传递）
+  // ================================================================
+  list.push({
+    id: "11",
+    name: "需求变更",
+    hint: "需求单会化成墙。拆「单 化 墙」让单不再变形。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_单", x: 1, y: 2 }, { type: "TEXT_化", x: 2, y: 2 }, { type: "TEXT_墙", x: 3, y: 2 },
+      // 顶部预拼「墙 禁 行」（让转化出来的墙真的挡路）
+      { type: "TEXT_墙", x: 5, y: 0 }, { type: "TEXT_禁", x: 6, y: 0 }, { type: "TEXT_行", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("单", 4, 7),
+      { type: "梯", x: 8, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // 12 红点消息：「咖 克 红」预拼
+  // ================================================================
+  list.push({
+    id: "12",
+    name: "红点消息",
+    hint: "「咖 克 红」已写好——咖啡贴住红点就清掉。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_咖", x: 5, y: 0 }, { type: "TEXT_克", x: 6, y: 0 }, { type: "TEXT_红", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      { type: "咖", x: 1, y: 3 },
+      ...fullColumn("红", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 13 两个出口：电梯被双层墙包围（局部），从顶上绕路到打卡钟
+  // 墙列只占 y=2..6（顶上 y=0,1 留通路）
+  // ================================================================
+  list.push({
+    id: "13",
+    name: "两个出口",
+    hint: "电梯被墙堵住推不开。从顶上绕到打卡钟，拼「钟 为 归」。",
+    width: 11, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_墙", x: 7, y: 0 }, { type: "TEXT_禁", x: 8, y: 0 }, { type: "TEXT_行", x: 9, y: 0 },
+      { type: "人", x: 0, y: 4 },
+      // 双层墙包夹电梯，但只在 y=2..6 区间，顶部 y=0/1 是通路
+      ...columnExcept("墙", 4, 7, [0, 1]),
+      { type: "梯", x: 5, y: 4 },
+      ...columnExcept("墙", 6, 7, [0, 1]),
+      { type: "钟", x: 10, y: 4 },
+      // 散落「钟 为 归」
+      { type: "TEXT_钟", x: 1, y: 3 },
+      { type: "TEXT_为", x: 2, y: 4 },
+      { type: "TEXT_归", x: 1, y: 5 },
+    ],
+  });
+
+  // ================================================================
+  // 14 错误制度：门可推 + 门禁行同时存在 → 必须用 卡开门
+  // ================================================================
+  list.push({
+    id: "14",
+    name: "错误制度",
+    hint: "门又可推又禁行——必须用工牌过。「卡 开 门」已写好。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_门", x: 5, y: 0 }, { type: "TEXT_可", x: 6, y: 0 }, { type: "TEXT_推", x: 7, y: 0 },
+      { type: "TEXT_门", x: 5, y: 1 }, { type: "TEXT_禁", x: 6, y: 1 }, { type: "TEXT_行", x: 7, y: 1 },
+      { type: "TEXT_卡", x: 5, y: 6 }, { type: "TEXT_开", x: 6, y: 6 }, { type: "TEXT_门", x: 7, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      { type: "卡", x: 1, y: 3 },
+      ...fullColumn("门", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 15 主管来了：拆「管 为 陷」
+  // ================================================================
+  list.push({
+    id: "15",
+    name: "主管来了",
+    hint: "主管是陷阱。拆「管 为 陷」让主管失效。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_管", x: 1, y: 2 }, { type: "TEXT_为", x: 2, y: 2 }, { type: "TEXT_陷", x: 3, y: 2 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("管", 4, 7),
+      { type: "梯", x: 8, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // 16 会议室借道：拆「会 禁 行」
+  // ================================================================
+  list.push({
+    id: "16",
+    name: "会议室借道",
+    hint: "会议挡路。拆「会 禁 行」让会议室成为通道。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_会", x: 1, y: 2 }, { type: "TEXT_禁", x: 2, y: 2 }, { type: "TEXT_行", x: 3, y: 2 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 4 },
+      ...fullColumn("会", 4, 7),
+      { type: "梯", x: 8, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // 17 审批流：两扇门，卡 + 章 各一
+  // ================================================================
+  list.push({
+    id: "17",
+    name: "审批流",
+    hint: "一门要工牌，一门要审批章。把对的物品贴对的门。",
+    width: 12, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_卡", x: 8, y: 0 }, { type: "TEXT_开", x: 9, y: 0 }, { type: "TEXT_门", x: 10, y: 0 },
+      { type: "TEXT_章", x: 9, y: 6 }, { type: "TEXT_开", x: 10, y: 6 }, { type: "TEXT_门", x: 11, y: 6 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      { type: "卡", x: 1, y: 2 },
+      { type: "章", x: 1, y: 4 },
+      ...fullColumn("门", 4, 7),
+      ...columnExcept("门", 7, 7, [3]),
+      { type: "梯", x: 11, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 18 加班灯：「咖 克 灯」预拼
+  // ================================================================
+  list.push({
+    id: "18",
+    name: "加班灯",
+    hint: "「咖 克 灯」已写好——咖啡贴住加班灯就清掉。",
+    width: 9, height: 7,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_咖", x: 5, y: 0 }, { type: "TEXT_克", x: 6, y: 0 }, { type: "TEXT_灯", x: 7, y: 0 },
+      { type: "TEXT_梯", x: 0, y: 6 }, { type: "TEXT_为", x: 1, y: 6 }, { type: "TEXT_归", x: 2, y: 6 },
+      { type: "人", x: 0, y: 3 },
+      { type: "咖", x: 1, y: 3 },
+      ...fullColumn("灯", 4, 7),
+      { type: "梯", x: 8, y: 3 },
+    ],
+  });
+
+  // ================================================================
+  // 19 制度重构：门 + 红点 双关
+  // ================================================================
+  list.push({
+    id: "19",
+    name: "制度重构",
+    hint: "门要工牌，红点要咖啡。把两件物品分别送到对应阻挡边。",
+    width: 13, height: 8,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      // 顶部预拼「卡 开 门」
+      { type: "TEXT_卡", x: 9, y: 0 }, { type: "TEXT_开", x: 10, y: 0 }, { type: "TEXT_门", x: 11, y: 0 },
+      // 底部预拼「梯 为 归」+「咖 克 红」
+      { type: "TEXT_梯", x: 0, y: 7 }, { type: "TEXT_为", x: 1, y: 7 }, { type: "TEXT_归", x: 2, y: 7 },
+      { type: "TEXT_咖", x: 9, y: 7 }, { type: "TEXT_克", x: 10, y: 7 }, { type: "TEXT_红", x: 11, y: 7 },
+      { type: "人", x: 0, y: 4 },
+      { type: "卡", x: 1, y: 4 },
+      { type: "咖", x: 2, y: 4 },
+      ...fullColumn("门", 4, 8),
+      ...fullColumn("红", 7, 8),
+      { type: "梯", x: 12, y: 4 },
+    ],
+  });
+
+  // ================================================================
+  // 20 准点下班：终局——门 + 主管陷阱（拆 管为陷）
+  // ================================================================
+  list.push({
+    id: "20",
+    name: "准点下班",
+    hint: "门要工牌；主管是陷阱要拆。今晚必须准点。",
+    width: 13, height: 8,
+    entities: [
+      { type: "TEXT_人", x: 0, y: 0 }, { type: "TEXT_可", x: 1, y: 0 }, { type: "TEXT_推", x: 2, y: 0 },
+      { type: "TEXT_卡", x: 9, y: 0 }, { type: "TEXT_开", x: 10, y: 0 }, { type: "TEXT_门", x: 11, y: 0 },
+      // 玩家侧待拆「管 为 陷」
+      { type: "TEXT_管", x: 1, y: 2 }, { type: "TEXT_为", x: 2, y: 2 }, { type: "TEXT_陷", x: 3, y: 2 },
+      { type: "TEXT_梯", x: 0, y: 7 }, { type: "TEXT_为", x: 1, y: 7 }, { type: "TEXT_归", x: 2, y: 7 },
+      { type: "人", x: 0, y: 4 },
+      { type: "卡", x: 1, y: 4 },
+      ...fullColumn("门", 4, 8),
+      ...columnExcept("管", 7, 8, [3]),
+      { type: "梯", x: 12, y: 4 },
+    ],
+  });
+
+  window.Game = window.Game || {};
+  window.Game.levels = { list, get, validate };
+})();
+
+// ui.js - UI 渲染与样式
+// 负责 DOM 渲染、规则栏、悬浮提示、胜负 overlay
+// 暴露 window.Game.ui = { mount, render, showHint, showWin }
+// ================================================================
+(function () {
+  let root = null;
+  let gridEl = null;
+  let rulesEl = null;
+  let hudEl = null;
+  let hintContainerEl = null;
+  let hintToggleBtnEl = null;
+  let hintBubbleEl = null;
+  let hintTextEl = null;
+  let overlayEl = null;
+  const cellSize = 54; /* 保持原来的棋盘格尺寸 */
+
+  // ----------------------------------------------------------------
+  // mount: 初始化 DOM 骨架
+  // ----------------------------------------------------------------
+  function mount(rootEl) {
+    root = rootEl;
+    root.innerHTML = `
+      <div class="game-wrap">
+        <img class="stage-bg" src="./asset/images/bg.png" alt="">
+        <div class="game-main">
+          <div class="hud" id="hud-bar">
+            <div class="hud-left">
+              <select class="lv-select" id="lv-select" title="选择关卡"></select>
+              <span class="lv-name" id="lv-name"></span>
+            </div>
+            <div class="hud-right">
+              <div class="steps-card" title="本关已走步数">
+                <div class="steps-label">步数</div>
+                <div class="steps-value" id="steps-value">0</div>
+                <div class="steps-best" id="steps-best"></div>
+              </div>
+              <div class="hud-btns">
+                <button class="hud-btn" id="btn-undo" title="撤销一步">↶ 撤销<span class="key">Z</span></button>
+                <button class="hud-btn" id="btn-reset" title="重开本关">↻ 重开<span class="key">R</span></button>
+                <button class="hud-btn" id="btn-prev" title="上一关">←<span class="key">P</span></button>
+                <button class="hud-btn" id="btn-next" title="下一关">→<span class="key">N</span></button>
+                <button class="hud-btn" id="btn-help" title="规则指引">❓<span class="key">?</span></button>
+              </div>
+            </div>
+          </div>
+          <div class="grid" id="grid"></div>
+          <div class="hint-container" id="hint-container">
+            <button id="btn-hint-toggle" class="hint-toggle-btn" title="点击获取下班妙计">💡 下班妙计</button>
+            <div class="hint-bubble" id="hint-bubble" style="display: none;">
+              <span class="hint-bubble-arrow"></span>
+              <button class="hint-bubble-close" id="btn-hint-close" title="收起提示">×</button>
+              <div class="hint-bubble-content" id="hint-text"></div>
+            </div>
+          </div>
+        </div>
+        <aside class="sidebar">
+          <h3>当前制度</h3>
+          <ul class="rules" id="rules"></ul>
+          <div class="legend" title="字牌按词性分色">
+            <span class="legend-item"><span class="legend-swatch legend-noun"></span>名词</span>
+            <span class="legend-item"><span class="legend-swatch legend-verb"></span>动词</span>
+            <span class="legend-item"><span class="legend-swatch legend-attr"></span>属性</span>
+          </div>
+          <div class="controls">
+            <div class="key-row"><b>↑↓←→</b> 或 <b>WASD</b> 移动</div>
+            <div class="key-row"><b>R</b> 重开 · <b>Z</b> 撤销 · <b>N</b> 下一关 · <b>P</b> 上一关</div>
+            <div class="key-row" style="color:#999;font-size:11px;margin-top:6px">
+              悬浮字牌可见词义
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="overlay" id="overlay" style="display:none"></div>
+      <div class="help-overlay" id="help-overlay" style="display:none">
+        <div class="help-card" role="dialog" aria-label="规则指引">
+          <button class="help-close" id="help-close" title="关闭" aria-label="关闭">×</button>
+          <h2>规则指引</h2>
+          <p class="help-intro">💼 你是被困在办公室的打工人，目标是走到电梯下班。</p>
+          <ul>
+            <li><b>移动</b>：方向键或 WASD。把自己推向制度牌或物体，就会尝试推动它。</li>
+            <li><b>制度</b>来自地图上的三张连续字牌，例如 <span class="word-chip noun">人</span><span class="word-chip verb">可</span><span class="word-chip attr">推</span>。右侧"当前制度"只是实时投影。</li>
+            <li><span class="word-chip noun">梯</span><span class="word-chip verb">为</span><span class="word-chip attr">归</span> 生效时，走到电梯即通关。</li>
+            <li><span class="word-chip noun">门</span><span class="word-chip verb">禁</span><span class="word-chip attr">行</span> 会挡路；让工牌或审批章靠近门，并保持 <span class="word-chip noun">卡</span><span class="word-chip verb">开</span><span class="word-chip noun">门</span> 这类制度即可开门。</li>
+            <li><b>常用操作</b>：Z 撤销，R 重开，N 下一关，? 重新打开本指引。</li>
+          </ul>
+          <div class="help-actions">
+            <button class="help-start" id="help-start">开　始</button>
+          </div>
+        </div>
+      </div>
+    `;
+    gridEl = root.querySelector("#grid");
+    rulesEl = root.querySelector("#rules");
+    hudEl = root.querySelector("#hud-bar");
+    hintContainerEl = root.querySelector("#hint-container");
+    hintToggleBtnEl = root.querySelector("#btn-hint-toggle");
+    hintBubbleEl = root.querySelector("#hint-bubble");
+    hintTextEl = root.querySelector("#hint-text");
+    overlayEl = root.querySelector("#overlay");
+
+    // 绑定提示气泡开关与关闭事件
+    if (hintToggleBtnEl && hintBubbleEl) {
+      hintToggleBtnEl.addEventListener("click", () => {
+        const isHidden = hintBubbleEl.style.display === "none";
+        hintBubbleEl.style.display = isHidden ? "block" : "none";
+      });
+    }
+    const hintCloseBtnEl = root.querySelector("#btn-hint-close");
+    if (hintCloseBtnEl && hintBubbleEl) {
+      hintCloseBtnEl.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        hintBubbleEl.style.display = "none";
+      });
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // render: 根据 state 重渲染
+  // state = { width, height, entities, win, lose, levelId, level }
+  // ----------------------------------------------------------------
+  function render(state) {
+    if (!state || !state.entities || !gridEl) return;
+    const { width, height, entities, win, lose, levelId } = state;
+    const lv = state.level || {};
+
+    // 网格尺寸
+    gridEl.style.setProperty("--cols", width);
+    gridEl.style.setProperty("--rows", height);
+    gridEl.style.setProperty("--cell", cellSize + "px");
+
+    // 重建底层 cell（网格背景）
+    gridEl.innerHTML = "";
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        cell.style.gridColumn = (x + 1);
+        cell.style.gridRow = (y + 1);
+        gridEl.appendChild(cell);
+      }
+    }
+
+    // 渲染实体
+    for (const e of entities) {
+      const el = document.createElement("div");
+      const a = (window.ASSETS && window.ASSETS[e.type]) || {};
+      const isText = e.category === "text";
+      el.className = "ent";
+
+      // 字牌细分样式
+      if (isText) {
+        el.classList.add("tile-text");
+        const w = e.type.replace("TEXT_", "");
+        if (window.WORD_TABLE) {
+          if (window.WORD_TABLE.nouns.includes(w)) el.classList.add("tile-noun");
+          else if (window.WORD_TABLE.verbs.includes(w)) el.classList.add("tile-verb");
+          else if (window.WORD_TABLE.attrs.includes(w)) el.classList.add("tile-attr");
+        }
+      } else {
+        el.classList.add("tile-obj");
+      }
+
+      // 属性状态
+      const props = (e.props instanceof Set) ? e.props : new Set(e.props || []);
+      if (props.has("YOU")) el.classList.add("is-you");
+      if (props.has("WIN")) el.classList.add("is-win");
+      if (props.has("LOSE")) el.classList.add("is-lose");
+      if (props.has("STOP")) el.classList.add("is-stop");
+      if (props.has("PUSH") && !isText) el.classList.add("is-push");
+      if (props.has("PASSABLE")) el.classList.add("is-passable");
+
+      el.style.gridColumn = (e.x + 1);
+      el.style.gridRow = (e.y + 1);
+
+      // 内容（优先 icon，fallback glyph）
+      if (a.icon) {
+        const img = document.createElement("img");
+        img.src = a.icon;
+        img.alt = e.type;
+        el.appendChild(img);
+      } else {
+        el.textContent = a.glyph || e.type.replace("TEXT_", "");
+      }
+
+      // 颜色（仅对象类应用）
+      if (a.color && !isText) {
+        el.style.setProperty("--ent-color", a.color);
+      }
+
+      // 悬浮提示
+      const desc = isText
+        ? `字牌「${a.glyph || e.type.replace("TEXT_", "")}」`
+        : (a.desc || e.type);
+      el.title = desc;
+
+      gridEl.appendChild(el);
+    }
+
+    // HUD
+    if (hudEl) {
+      const nameEl = hudEl.querySelector("#lv-name");
+      if (nameEl) {
+        nameEl.textContent = lv.name ? `· ${lv.name}` : "";
+      }
+      const stepsEl = hudEl.querySelector("#steps-value");
+      if (stepsEl) {
+        stepsEl.textContent = (typeof state.steps === "number") ? state.steps : 0;
+      }
+      const bestEl = hudEl.querySelector("#steps-best");
+      if (bestEl && window.Game && Game.progress) {
+        const rec = Game.progress.get(levelId);
+        if (rec && typeof rec.best === "number") {
+          bestEl.textContent = `最佳 ${rec.best}`;
+        } else {
+          bestEl.textContent = "";
+        }
+      }
+    }
+
+    // 规则栏
+    if (rulesEl) {
+      rulesEl.innerHTML = "";
+      let rules = [];
+      if (window.Game && window.Game.rules && typeof window.Game.rules.parse === "function") {
+        try {
+          rules = window.Game.rules.parse(entities) || [];
+        } catch (err) {
+          console.warn("rules.parse 出错:", err);
+          rules = [];
+        }
+      }
+      if (!rules.length) {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "（暂无制度）";
+        rulesEl.appendChild(li);
+      } else {
+        for (const r of rules) {
+          const li = document.createElement("li");
+          let txt = `${r.subject} ${r.verb} ${r.target}`;
+          if (window.Game.rules.describe) {
+            try { txt = window.Game.rules.describe(r); } catch (e) { /* keep fallback */ }
+          }
+          li.textContent = txt;
+          // 按效果上色
+          if (r.effect) li.dataset.effect = r.effect;
+          rulesEl.appendChild(li);
+        }
+      }
+    }
+
+    // 提示的渲染与显示设定
+    if (hintContainerEl && hintTextEl) {
+      const prevHint = hintTextEl.textContent;
+      hintTextEl.textContent = lv.hint || "";
+      if (lv.hint) {
+        hintContainerEl.style.display = "flex";
+      } else {
+        hintContainerEl.style.display = "none";
+      }
+      // 如果本关提示内容变了，默认收起气泡，不允许剧透
+      if (hintBubbleEl && prevHint !== (lv.hint || "")) {
+        hintBubbleEl.style.display = "none";
+      }
+    }
+
+    // 胜负 overlay
+    renderOverlay(win, lose);
+  }
+
+  function renderOverlay(win, lose) {
+    if (!overlayEl) return;
+    if (win) {
+      // 拼接步数 / 最佳 / 新纪录
+      let statsHtml = "";
+      if (window.Game && Game.engine && Game.progress) {
+        const st = Game.engine.getState();
+        const steps = (typeof st.steps === "number") ? st.steps : 0;
+        const rec = Game.progress.get(st.levelId) || {};
+        const prevBest = (typeof rec.best === "number") ? rec.best : null;
+        const isNewBest = (prevBest == null) || (steps < prevBest);
+        const bestNow = isNewBest ? steps : prevBest;
+        statsHtml = `
+          <div class="stats">
+            本次 <span class="v">${steps}</span> 步
+            · 最佳 <span class="v">${bestNow}</span> 步
+            ${isNewBest ? '<span class="new-best">✨ 新纪录</span>' : ''}
+          </div>`;
+      }
+      overlayEl.style.display = "flex";
+      overlayEl.innerHTML = `
+        <div class="banner banner-win">
+          <img class="stamp-img" src="./asset/images/stamp_win.png" alt="打卡成功">
+          ${statsHtml}
+          <div class="hint-row">按 <b>N</b> 进入下一工位 · <b>R</b> 再玩一次</div>
+        </div>`;
+    } else if (lose) {
+      overlayEl.style.display = "flex";
+      overlayEl.innerHTML = `
+        <div class="banner banner-lose">
+          <img class="stamp-img" src="./asset/images/stamp_lose.png" alt="加班循环">
+          <div class="hint-row">按 <b>R</b> 重新打卡 · <b>Z</b> 撤销一步</div>
+        </div>`;
+    } else {
+      overlayEl.style.display = "none";
+      overlayEl.innerHTML = "";
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // showHint: 临时提示（覆盖 level.hint）
+  // ----------------------------------------------------------------
+  function showHint(text) {
+    if (hintContainerEl && hintTextEl) {
+      hintTextEl.textContent = text || "";
+      if (text) {
+        hintContainerEl.style.display = "flex";
+        if (hintBubbleEl) {
+          hintBubbleEl.style.display = "block"; // 主动调用临时提示时，可以直接张开气泡
+        }
+      } else {
+        hintContainerEl.style.display = "none";
+        if (hintBubbleEl) {
+          hintBubbleEl.style.display = "none";
+        }
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // showWin: 主控可显式触发
+  // ----------------------------------------------------------------
+  function showWin() {
+    renderOverlay(true, false);
+  }
+
+  window.Game = window.Game || {};
+  window.Game.ui = { mount, render, showHint, showWin, getRoot: () => root };
+})();
+
+// ================================================================
+// 主控：关卡管理 + 输入 + QA hooks + audio 占位
+// ================================================================
+(function() {
+  let currentIdx = 0;
+
+  // ---------- 进度持久化（localStorage） ----------
+  const PROGRESS_KEY = "actiongame.prototype01.progress";
+  const HELP_SEEN_KEY = "actiongame.prototype01.help_seen";
+  const progress = (function() {
+    let data = {};
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      if (raw) data = JSON.parse(raw) || {};
+    } catch (e) { data = {}; }
+    function save() {
+      try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(data)); } catch (e) {}
+    }
+    return {
+      get(id) { return data[id]; },
+      all()   { return data; },
+      markCleared(id, steps) {
+        const rec = data[id] || {};
+        rec.cleared = true;
+        if (typeof rec.best !== "number" || steps < rec.best) rec.best = steps;
+        data[id] = rec;
+        save();
+      },
+      reset() { data = {}; save(); },
+    };
+  })();
+  window.Game = window.Game || {};
+  window.Game.progress = progress;
+
+  // ---------- 下拉框填充 ----------
+  function refreshLevelSelect() {
+    const sel = document.getElementById("lv-select");
+    if (!sel) return;
+    const list = Game.levels.list;
+    sel.innerHTML = "";
+    list.forEach((lv, i) => {
+      const opt = document.createElement("option");
+      const rec = progress.get(lv.id);
+      const mark = rec && rec.cleared ? "✓ " : "　";
+      const best = rec && typeof rec.best === "number" ? ` · ${rec.best} 步` : "";
+      opt.value = String(i);
+      opt.textContent = `${mark}${lv.id} ${lv.name}${best}`;
+      sel.appendChild(opt);
+    });
+    sel.value = String(currentIdx);
+  }
+
+  // ---------- URL 同步 ----------
+  function syncUrl(id) {
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set("level", id);
+      history.replaceState(null, "", u.toString());
+    } catch (e) {}
+  }
+
+  function loadByIdx(idx) {
+    const lv = Game.levels.list[idx];
+    if (!lv) return;
+    currentIdx = idx;
+    Game.engine.init(lv);
+    Game.engine.onAfterStep = () => {
+      const s = Game.engine.getState();
+      s.level = lv;
+      Game.ui.render(s);
+      if (s.win) {
+        progress.markCleared(lv.id, s.steps);
+        refreshLevelSelect(); // 反映 ✓ 与最佳
+        if (Game.audio) Game.audio.play("win");
+      }
+      if (s.lose && Game.audio) Game.audio.play("lose");
+    };
+    // 触发首次渲染
+    const initialState = Game.engine.getState();
+    initialState.level = lv;
+    Game.ui.render(initialState);
+    syncUrl(lv.id);
+    refreshLevelSelect();
+  }
+
+  function nextLevel() {
+    if (currentIdx + 1 < Game.levels.list.length) loadByIdx(currentIdx + 1);
+  }
+  function prevLevel() {
+    if (currentIdx > 0) loadByIdx(currentIdx - 1);
+  }
+
+  const KEY_MAP = {
+    "ArrowUp":"up","ArrowDown":"down","ArrowLeft":"left","ArrowRight":"right",
+    "w":"up","s":"down","a":"left","d":"right",
+    "W":"up","S":"down","A":"left","D":"right",
+  };
+  document.addEventListener("keydown", (ev) => {
+    // 在 select / input 聚焦时不抢键
+    const tag = ev.target && ev.target.tagName;
+    if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
+    const dir = KEY_MAP[ev.key];
+    if (dir) { Game.engine.movePlayer(dir); ev.preventDefault(); return; }
+    if (ev.key === "r" || ev.key === "R") Game.engine.reset();
+    if (ev.key === "z" || ev.key === "Z") Game.engine.undo();
+    if (ev.key === "n" || ev.key === "N") nextLevel();
+    if (ev.key === "p" || ev.key === "P") prevLevel();
+    if (ev.key === "?" || ev.key === "/") {
+      if (window.__showHelp) window.__showHelp();
+      ev.preventDefault();
+    }
+  });
+
+  // 音频占位（后期加 BGM/SFX 时只需实现这两个方法）
+  window.Game.audio = {
+    play(name) { /* TODO: 后期加 SFX */ },
+    bgm(name)  { /* TODO: 后期加 BGM */ },
+  };
+
+  // 启动：不要等外部字体/图片的 load，DOM 可用后立刻挂载棋盘。
+  let booted = false;
+  function boot() {
+    if (booted) return;
+    booted = true;
+    Game.ui.mount(document.getElementById("app"));
+
+    // HUD 按钮事件
+    const $ = (id) => document.getElementById(id);
+    const sel = $("lv-select");
+    if (sel) sel.addEventListener("change", (ev) => {
+      const i = parseInt(ev.target.value, 10);
+      if (!isNaN(i)) loadByIdx(i);
+      // 让 select 失焦，避免抢键
+      ev.target.blur();
+    });
+    if ($("btn-undo"))  $("btn-undo").addEventListener("click",  () => Game.engine.undo());
+    if ($("btn-reset")) $("btn-reset").addEventListener("click", () => Game.engine.reset());
+    if ($("btn-prev"))  $("btn-prev").addEventListener("click",  prevLevel);
+    if ($("btn-next"))  $("btn-next").addEventListener("click",  nextLevel);
+
+    // 规则指引
+    const helpOverlay = $("help-overlay");
+    function showHelp() { if (helpOverlay) helpOverlay.style.display = "flex"; }
+    function hideHelp() {
+      if (helpOverlay) helpOverlay.style.display = "none";
+      try { localStorage.setItem(HELP_SEEN_KEY, "1"); } catch (e) {}
+    }
+    if ($("btn-help"))    $("btn-help").addEventListener("click", showHelp);
+    if ($("help-start"))  $("help-start").addEventListener("click", hideHelp);
+    if ($("help-close"))  $("help-close").addEventListener("click", hideHelp);
+    if (helpOverlay) helpOverlay.addEventListener("click", (ev) => {
+      if (ev.target === helpOverlay) hideHelp(); // 点击遮罩关闭
+    });
+    window.__showHelp = showHelp;
+    window.__hideHelp = hideHelp;
+
+    // 智能视口缩放 - 适配所有大屏(2K/4K)与小屏
+    function fitScreen() {
+      const wrapEl = document.querySelector(".game-wrap");
+      if (!wrapEl) return;
+      const TARGET_WIDTH = 1442;
+      const TARGET_HEIGHT = 720;
+
+      const scaleX = window.innerWidth / TARGET_WIDTH;
+      const scaleY = window.innerHeight / TARGET_HEIGHT;
+      let scale = Math.min(scaleX, scaleY);
+
+      // 背景图和 UI 在同一个舞台里一起缩放，避免背景分块和内容错位。
+      if (scale > 3.0) scale = 3.0;
+
+      // 使用 translate(-50%, -50%) 配合 scale进行绝对视口精细居中，完全消除任何遮挡/裁剪！
+      wrapEl.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    }
+    // 监听重新缩放
+    window.addEventListener("resize", fitScreen);
+    // 载入或挂载元素后立即执行一次缩放
+    fitScreen();
+
+    const params = new URLSearchParams(location.search);
+    const startId = params.get("level") || "01";
+    const idx = Game.levels.list.findIndex(l => l.id === startId);
+    loadByIdx(idx >= 0 ? idx : 0);
+
+    // QA 模式：?qa=1
+    if (params.get("qa") === "1") {
+      const s = document.createElement("script");
+      s.src = "./explore_01.qa.js";
+      s.onload = () => setTimeout(() => window.__runQA && window.__runQA(), 500);
+      document.body.appendChild(s);
+    } else {
+      // 首次进入自动弹规则指引
+      let seen = false;
+      try { seen = localStorage.getItem(HELP_SEEN_KEY) === "1"; } catch (e) {}
+      if (!seen) showHelp();
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
+  } else {
+    boot();
+  }
+
+  // ================================================================
+  // BGM 开关 —— 默认开启，浏览器自动播放被拦截时首次点击页面再启
+  // ================================================================
+  (function setupBGM() {
+    const audio = document.getElementById("bgm-audio");
+    const btn = document.getElementById("bgm-toggle");
+    if (!audio || !btn) return;
+    audio.volume = 0.5;
+    let userMuted = false;
+
+    function render() {
+      if (userMuted || audio.paused) {
+        btn.textContent = "🔇";
+        btn.classList.add("muted");
+      } else {
+        btn.textContent = "🔊";
+        btn.classList.remove("muted");
+      }
+    }
+
+    function tryPlay() {
+      const p = audio.play();
+      if (p && typeof p.then === "function") {
+        p.then(render).catch(() => {
+          // 浏览器拦截了自动播放，等首次用户交互再启
+          const resume = () => {
+            if (!userMuted) audio.play().then(render).catch(() => {});
+            window.removeEventListener("pointerdown", resume);
+            window.removeEventListener("keydown", resume);
+          };
+          window.addEventListener("pointerdown", resume, { once: true });
+          window.addEventListener("keydown", resume, { once: true });
+          render();
+        });
+      } else {
+        render();
+      }
+    }
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (audio.paused || userMuted) {
+        userMuted = false;
+        audio.play().then(render).catch(render);
+      } else {
+        userMuted = true;
+        audio.pause();
+        render();
+      }
+    });
+
+    audio.addEventListener("play", render);
+    audio.addEventListener("pause", render);
+
+    tryPlay();
+  })();
+
+  // QA Hooks
+  window.__game = {
+    reset() { Game.engine.reset(); },
+    step(input) {
+      if (typeof input === "string") {
+        if (input === "reset") return Game.engine.reset();
+        if (input === "undo") return Game.engine.undo();
+        if (input === "next") return nextLevel();
+      }
+      if (input && input.dir) Game.engine.movePlayer(input.dir);
+    },
+    getState() {
+      const s = Game.engine.getState();
+      return {
+        levelId: s.levelId,
+        steps: s.steps,
+        width: s.width, height: s.height,
+        entities: s.entities.map(e => ({
+          type: e.type, category: e.category, x: e.x, y: e.y, props: [...e.props]
+        })),
+      };
+    },
+    isWin()  { return Game.engine.getState().win; },
+    isLose() { return Game.engine.getState().lose; },
+    loadLevel(id) {
+      const idx = Game.levels.list.findIndex(l => l.id === id);
+      if (idx >= 0) loadByIdx(idx);
+    },
+    listLevels() { return Game.levels.list.map(l => l.id); },
+    resetProgress() { progress.reset(); refreshLevelSelect(); },
+    resetHelpSeen() { try { localStorage.removeItem(HELP_SEEN_KEY); } catch (e) {} },
+  };
+})();
+  </script>
+</body>
+</html>
