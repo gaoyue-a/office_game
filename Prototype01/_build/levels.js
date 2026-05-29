@@ -215,7 +215,7 @@
       { type: "人", x: 0, y: 3 },
       { type: "卡", x: 1, y: 3 },
       ...fullColumn("墙", 4, 7),
-      ...columnExcept("门", 7, 7, [3]),
+      ...columnExcept("门", 7, 7, [0, 3]),
       { type: "梯", x: 11, y: 3 },
     ],
   });

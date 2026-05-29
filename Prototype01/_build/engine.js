@@ -11,9 +11,10 @@
     width: 0,
     height: 0,
     entities: [],   // [{id, type, category, x, y, props:Set}]
-    history: [],    // 撤销快照栈
+    history: [],    // 撤销快照栈（每项: { snap, steps }）
     win: false,
     lose: false,
+    steps: 0,
   };
 
   let nextId = 0;
@@ -39,6 +40,7 @@
       })),
       win: state.win,
       lose: state.lose,
+      steps: state.steps,
     });
   }
 
@@ -54,6 +56,7 @@
     }));
     state.win = d.win;
     state.lose = d.lose;
+    if (typeof d.steps === "number") state.steps = d.steps;
   }
 
   function pushHistory() {
@@ -150,6 +153,7 @@
     state.history = [];
     state.win = false;
     state.lose = false;
+    state.steps = 0;
 
     recomputeRules();
     fireAfterStep();
@@ -197,6 +201,7 @@
 
     player.x = nx;
     player.y = ny;
+    state.steps += 1;
 
     // 移动完成后重算规则（字牌移动可能改变规则集）
     recomputeRules();
@@ -228,6 +233,7 @@
       win: state.win,
       lose: state.lose,
       levelId: state.level && state.level.id,
+      steps: state.steps,
     };
   }
 

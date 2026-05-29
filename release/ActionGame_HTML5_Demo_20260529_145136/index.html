@@ -834,6 +834,65 @@
     }
 
     /* ============================================================
+       首次进入游戏封面 Landing Cover
+       ============================================================ */
+    .cover-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1500;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 95px; /* 对齐画板底部的合适摆放位置 */
+      background: #eed8b6; /* 温暖配色背景兜底 */
+      transition: opacity 1s cubic-bezier(0.25, 0.46, 0.45, 0.94), visibility 1.1s ease;
+      opacity: 1;
+      visibility: visible;
+    }
+    .cover-overlay.fade-out {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .cover-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      z-index: 1;
+      pointer-events: none;
+      user-select: none;
+    }
+    .cover-start-btn {
+      position: relative;
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      z-index: 10;
+      outline: none;
+      transition: transform 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    .cover-start-btn:hover {
+      transform: scale(1.06);
+    }
+    .cover-start-btn:active {
+      transform: scale(0.96);
+    }
+    .cover-start-btn img {
+      width: 200px;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* ============================================================
        规则指引弹窗 - 精致奶油主题纸张
        ============================================================ */
     .help-overlay {
@@ -842,10 +901,22 @@
       background: rgba(124, 90, 67, 0.48);
       backdrop-filter: blur(5px);
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
       z-index: 110;
-      animation: fadeIn 0.25s ease;
+      animation: fadeIn 0.6s ease;
+    }
+    .help-cat-deco {
+      width: 90px;
+      margin-bottom: -30px;
+      z-index: 1;
+      filter: drop-shadow(0 3px 0px var(--ink));
+      animation: catSway 3s ease-in-out infinite;
+    }
+    @keyframes catSway {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-4px) rotate(3deg); }
     }
     .help-card {
       background: #fdf8ef;
@@ -858,23 +929,7 @@
       box-shadow: 0 16px 0px #eecba8;
       position: relative;
       font-family: var(--font);
-      animation: slideIn 0.35s cubic-bezier(.175, .885, .32, 1.2);
-    }
-    
-    /* 萌喵探头 */
-    .help-card::before {
-      content: "🐱";
-      position: absolute;
-      top: -24px;
-      left: calc(50% - 20px);
-      font-size: 42px;
-      filter: drop-shadow(0 3px 0px var(--ink));
-      animation: catSway 3s ease-in-out infinite;
-    }
-
-    @keyframes catSway {
-      0%, 100% { transform: translateY(0) rotate(0deg); }
-      50% { transform: translateY(-4px) rotate(3deg); }
+      animation: slideIn 0.7s cubic-bezier(.175, .885, .32, 1.1);
     }
     
     .help-card h2 {
@@ -2153,9 +2208,18 @@ window.WORD_TABLE = {
             </div>
           </div>
         </aside>
+
+        <!-- 首次关卡封面 landing cover -->
+        <div class="cover-overlay" id="cover-overlay" style="display:none">
+          <img class="cover-bg" src="./asset/images/first.png" alt="cover">
+          <button class="cover-start-btn" id="cover-start-btn" title="开始游戏">
+            <img src="./asset/images/icons/start_game_button.png" alt="开始游戏">
+          </button>
+        </div>
       </div>
       <div class="overlay" id="overlay" style="display:none"></div>
       <div class="help-overlay" id="help-overlay" style="display:none">
+        <img src="./asset/images/icons/ui2_cat_pillow.png" class="help-cat-deco" alt="cat">
         <div class="help-card" role="dialog" aria-label="规则指引">
           <button class="help-close" id="help-close" title="关闭" aria-label="关闭">×</button>
           <h2>规则指引</h2>
@@ -2562,17 +2626,47 @@ window.WORD_TABLE = {
     if ($("btn-prev"))  $("btn-prev").addEventListener("click",  prevLevel);
     if ($("btn-next"))  $("btn-next").addEventListener("click",  nextLevel);
 
-    // 规则指引
+    // 首次游戏封面与规则指引
     const helpOverlay = $("help-overlay");
+    const coverOverlay = $("cover-overlay");
+
     function showHelp() { if (helpOverlay) helpOverlay.style.display = "flex"; }
     function hideHelp() {
       if (helpOverlay) helpOverlay.style.display = "none";
       try { localStorage.setItem(HELP_SEEN_KEY, "1"); } catch (e) {}
     }
+
     if ($("btn-help"))    $("btn-help").addEventListener("click", showHelp);
     if ($("help-start"))  $("help-start").addEventListener("click", hideHelp);
     if ($("help-close"))  $("help-close").addEventListener("click", hideHelp);
     if (helpOverlay) helpOverlay.addEventListener("click", (ev) => {
+      if (ev.target === helpOverlay) hideHelp(); // 点击遮罩关闭
+    });
+    window.__showHelp = showHelp;
+    window.__hideHelp = hideHelp;
+
+    // 封面启动与点击进入主盘
+    if (coverOverlay) {
+      const startBtn = $("cover-start-btn");
+      if (startBtn) {
+        startBtn.addEventListener("click", () => {
+          coverOverlay.classList.add("fade-out");
+          
+          // 封面消失过程中缓慢弹出 help-card（仅当没看过指引时弹出）
+          setTimeout(() => {
+            let helpSeen = false;
+            try { helpSeen = localStorage.getItem(HELP_SEEN_KEY) === "1"; } catch (e) {}
+            if (!helpSeen) {
+              showHelp();
+            }
+          }, 300); // 封面开始渐进淡出 300ms 后，温柔地呼出规则指引
+
+          setTimeout(() => {
+            coverOverlay.style.display = "none";
+          }, 1100); // 1.1s 后（等 CSS 透明度与 visibility transition 完毕）彻底释放底层交互
+        });
+      }
+    }
       if (ev.target === helpOverlay) hideHelp(); // 点击遮罩关闭
     });
     window.__showHelp = showHelp;
@@ -2612,10 +2706,11 @@ window.WORD_TABLE = {
       s.onload = () => setTimeout(() => window.__runQA && window.__runQA(), 500);
       document.body.appendChild(s);
     } else {
-      // 首次进入自动弹规则指引
-      let seen = false;
-      try { seen = localStorage.getItem(HELP_SEEN_KEY) === "1"; } catch (e) {}
-      if (!seen) showHelp();
+      // 保证每次刷新页面（即进入游戏）都展示游戏封面（充当主菜单 Start Screen）
+      if (coverOverlay) {
+        coverOverlay.style.display = "flex";
+        coverOverlay.classList.remove("fade-out");
+      }
     }
   }
   if (document.readyState === "loading") {
